@@ -27,17 +27,24 @@ const bends = () => Float64Array.from({ length: N }, (_, i) => {
 });
 
 /** Target speed per sample: grip in the bend, then braking (backward) and power (forward) passes with the grip the bend leaves over. */
-function profile(s) {
+function profile(s, brakesOnly) {
   const v = new Float32Array(N), base = .86 * gripAt(s, 0), extra = .86 * (gripAt(s, 1) - gripAt(s, 0)), left = j => Math.sqrt(1 - Math.min(.96, (v[j] * v[j] * curv[j] / gripAt(s, v[j])) ** 2));
   for (let i = 0; i < N; i++) v[i] = Math.min(100, Math.sqrt(base / Math.max(curv[i] - extra, 1e-4)));
   for (let n = 2 * N; n >= 0; n--) { const i = mod(n), j = mod(n + 1); v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * ds * .8 * brakeAt(s, v[j]) * left(j))); }
+  if (brakesOnly) return v;
   for (let n = 0; n <= 2 * N; n++) { const i = mod(n), j = mod(n - 1); v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * ds * Math.max(pullAt(s, v[j]), 0) * left(j))); }
   return v;
 }
 const profiles = new Map();
 const profileFor = s => profiles.get(s) || profiles.set(s, profile(s)).get(s);
-/** Works out the racing line for the current track. Call after setTrack. line.speed is the target speed (m/s) per sample for a middling car; Drivers build their own per spec. */
-export function learn() { ({ N, ds, X, Z, TX, TZ } = track); line = relax(); curv = bends(); profiles.clear(); line.speed = profile(SPECS.kestrel); }
+/** 0 to 1: how soon this car must brake for what lies ahead. 1 means now, .25 about .85 s from now. */
+export function brakeCue(car, i) {
+  const v = car.speed, k = Math.sqrt(car.spec.mu / SPECS.kestrel.mu); if (v < 14) return 0;
+  for (let n = 0; n < 4; n++) if (v > line.limit[mod(i + Math.round((.1 + n * .25) * v / ds))] * k * 1.03) return 1 - n / 4;
+  return 0;
+}
+/** Works out the racing line for the current track. Call after setTrack. line.speed is the target speed (m/s) per sample for a middling car; Drivers build their own per spec. line.limit is the fastest a car may be there and still brake in time. */
+export function learn() { ({ N, ds, X, Z, TX, TZ } = track); line = relax(); curv = bends(); profiles.clear(); line.speed = profile(SPECS.kestrel); line.limit = profile(SPECS.kestrel, true); }
 learn();
 
 export class Driver {

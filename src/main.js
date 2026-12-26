@@ -10,7 +10,7 @@ import { Renderer, QUALITY, PUFFS } from './render.js';
 import { NCARS } from './shaders.js';
 import { loadCar, CarModel } from './cars.js';
 import { Car, SPECS, DT, hitWalls, hitCars, wakeOf, setRoad } from './physics.js';
-import { Driver, learn } from './ai.js';
+import { Driver, learn, brakeCue } from './ai.js';
 import { save, keep, buy, levelsOf, tune, prize } from './upgrades.js';
 import { Room } from './net.js';
 import { Hud, PAINTS } from './hud.js';
@@ -233,7 +233,7 @@ function report(dt) {
   if (mode === 'finish' && race.online && (race.poll = (race.poll ?? 0) + dt) > 1) { race.poll = 0; results(); }
   hud.tags(race.online ? cars.filter(c => c.human && c !== hero && Math.hypot(c.body.x - b.x, c.body.z - b.z) < 120).map(c => { tag.set(c.body.x, 1.75, c.body.z).project(cam); return { name: c.name, x: (tag.x + 1) / 2 * innerWidth, y: (1 - tag.y) / 2 * innerHeight, z: tag.z }; }).filter(o => o.z < 1) : []);
   if (n !== race.shown && n <= 3) { race.shown = n; hud.countdown(n); audio.beep(n === 0); } const rpm01 = clamp(b.rpm / 8000, 0, 1); if (b.gear !== race.gear) { if (race.gear > 0 && b.gear > race.gear) audio.shift(); race.gear = b.gear; }
-  if (mode === 'race') hud.update({ kmh: Math.abs(b.speed) * 3.6, gear: b.gear, rpm01, boost: b.boost, boostMode: b.nitro ? 'on' : b.wake > .5 ? 'wake' : '', drift: race.slide > 50 ? Math.round(race.slide / 10) * 10 : 0, lap: clamp(hero.lap + 1, 1, race.laps), laps: race.laps, position: sorted.indexOf(hero) + 1, field: cars.length, lapTime: Math.max(0, race.t - hero.lapStart), lastLap: hero.last, bestLap: Number.isFinite(hero.best) ? hero.best : 0, wrongWay: race.wrong > 1, lapS01: hero.s / track.length, dots: cars.map(c => ({ s01: c.s / track.length, x: c.body.x, z: c.body.z, me: c === hero })) });
+  if (mode === 'race') hud.update({ kmh: Math.abs(b.speed) * 3.6, gear: b.gear, rpm01, boost: b.boost, boostMode: b.nitro ? 'on' : b.wake > .5 ? 'wake' : '', drift: race.slide > 50 ? Math.round(race.slide / 10) * 10 : 0, lap: clamp(hero.lap + 1, 1, race.laps), laps: race.laps, position: sorted.indexOf(hero) + 1, field: cars.length, lapTime: Math.max(0, race.t - hero.lapStart), lastLap: hero.last, bestLap: Number.isFinite(hero.best) ? hero.best : 0, wrongWay: race.wrong > 1, brake: hero.along > 0 ? brakeCue(b, hero.hint) : 0, lapS01: hero.s / track.length, dots: cars.map(c => ({ s01: c.s / track.length, x: c.body.x, z: c.body.z, me: c === hero })) });
   const others = cars.filter(c => c !== hero).map(c => { const dx = c.body.x - b.x, dz = c.body.z - b.z, dist = Math.hypot(dx, dz), closing = -(dx * (c.body.vx - b.vx) + dz * (c.body.vz - b.vz)) / (dist + .1); return { dist, pan: clamp((dx * -Math.cos(camYaw) + dz * Math.sin(camYaw)) / (dist + 1), -1, 1), rpm01: clamp(c.body.rpm / 8000, 0, 1), closing }; }).filter(o => o.dist < 80);
   if (R.frame % 2) audio.update({ rpm01, throttle: b.input.throttle, speed: Math.abs(b.speed), slide: Math.max(...b.wheels.map(w => w.slide)), boost: b.nitro ? .9 : 0, rain: Math.min(1.4, R.rain), tunnel: inTunnel(hero.s) ? 1 : 0 }, others);
 }
