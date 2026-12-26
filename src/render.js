@@ -95,8 +95,14 @@ export class Renderer {
   /** Starts building every shader in the background; the returned promise settles when they are ready. */
   warm(cam) { const warming = []; for (const m of [this.mVol, this.mCalm, this.mDown, this.mUp, this.mFinal, this.mUpscale, this.mSharpen]) { const q = this.quad.clone(); q.material = m; this.scene.add(q); q.layers.disableAll(); warming.push(q); } return this.gl.compileAsync(this.scene, cam).then(() => this.scene.remove(...warming)); }
 
+  /** A city of one block. It has every material of a real one, so their shaders can compile while the real one is still being built. */
+  addSketch() {
+    const F = n => new Float32Array(n), dot = { pos: F(9), nor: new Int8Array(12), col: new Uint8Array(12), uv: new Uint16Array(6), idx: new Uint32Array(3) };
+    this.addWorld({ beams: [], area: [0, 0, 1, 1], sea: 0, boxes: F(12), signs: F(16), roads: F(16), mesh: { pos: F(9), nor: F(9), uv: F(6), mat: F(6), col: F(9), idx: new Uint32Array(3) }, props: [{ near: dot, far: dot, tiny: dot }] }, true);
+  }
+
   /** Puts a generated city in the scene, replacing the last one. Materials are kept, so nothing recompiles. */
-  addWorld(w) {
+  addWorld(w, sketch) {
     // nothing in the four lists ever moves
     for (const o of this.world ?? []) { o.removeFromParent(); o.geometry.dispose(); } this.world = []; this.beams = w.beams; this.lists ??= Object.fromEntries(['view', 'sun', 'shade', 'first'].map(k => { const g = new THREE.Group(); g.updateMatrixWorld = () => {}; g.still = true; this.scene.add(g); return [k, g]; })); this.area = w.area; this.U.uLand.value.set(...w.land ?? [0, 0, 0], w.open ? 1 : 0); this.U.uSea.value = w.sea; let made = 0; const mats = this.mats ??= [];
     const U = this.U, mat = (v, f, o) => mats[made++] ??= new THREE.ShaderMaterial({ uniforms: U, vertexShader: v, fragmentShader: f, ...o }), add = (g, m, layers, order = 0, o = new THREE.Mesh(g, m)) => { o.frustumCulled = false; o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; o.matrixWorld = this.scene.matrixWorld; o.renderOrder = order; o.layers.disableAll(); layers.forEach(l => o.layers.enable(l)); this.lists[layers[0] === LAYER.sun ? 'sun' : layers[0] === LAYER.propShadow ? 'shade' : order < 0 ? 'first' : 'view'].add(o); this.world.push(o); return o; };
@@ -136,7 +142,7 @@ export class Renderer {
     let n0 = 3; const rnd = () => (n0 = n0 * 16807 % 2147483647) / 2147483647;
     SKY.cloud().forEach(m => fly(m, Array.from({ length: 9 }, () => { const a = rnd() * 6.283, d = 350 + rnd() * 1300; return [300 + Math.cos(a) * d, 250 + rnd() * 190, 105 + Math.sin(a) * d, 1.2, 3 + rnd() * 2, 2600, .7 + rnd() * .8, rnd()]; }), { FLY: 1, CLOUD: 1 }, [LAYER.main, LAYER.mirror]));
     SKY.hover().forEach((m, i) => fly(m, Array.from({ length: 16 }, () => [[-60, 180, 420, 640][Math.floor(rnd() * 4)] + rnd() * 9, 34 + Math.floor(rnd() * 3) * 9 + rnd() * 2, 100, rnd() < .5 ? 0 : Math.PI, 16 + rnd() * 12, 1300, 1, rnd()]).map((r, k) => k % 2 ? [300, r[1] + 4, [-250, -40, 240, 470][k >> 1 & 3] + rnd() * 9, r[3] + Math.PI / 2, ...r.slice(4)] : r), { FLY: 1 }, [LAYER.main]));
-    this.sunJob = null; if (this.suns) this.drawSun(true);
+    this.sunJob = null; if (this.suns && !sketch) this.drawSun(true);
   }
 
   setQuality(name) { this.q = QUALITY[name]; this.qName = name; this.scale = 1; for (const t of Object.values(this.rt ?? {})) t?.dispose?.(); this.cubeCam?.renderTarget.dispose(); for (const t of [this.shL, this.shH, ...this.suns ?? []]) { t?.depthTexture.dispose(); t?.dispose(); } this.rt = null;
