@@ -15,7 +15,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - run: cat node_modules/{three,peerjs,eventemitter3,webrtc-adapter,sdp,peerjs-js-binarypack,@msgpack/msgpack}/LICENSE* > dist/licenses.txt
+      - run: cat node_modules/{three,peerjs,eventemitter3,webrtc-adapter,sdp,peerjs-js-binarypack,@msgpack/msgpack}/LICENSE* src/assets/fonts/*/OFL.txt > dist/licenses.txt
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with: { path: dist }
