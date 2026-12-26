@@ -31,10 +31,10 @@ const CARS = [
 const QUALITY = [['auto', 'Auto'], ['ultra', 'Ultra'], ['high', 'High'], ['medium', 'Medium']];
 const REVS = 24, TANK = 10, EASE = 'cubic-bezier(.16, 1, .3, 1)';
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-/** An entry that waits its turn is held at its end and then taken off by hand: left to run out by itself, Chrome sometimes never paints the element again. */
+/** After an entry from opacity 0, Chrome sometimes goes on drawing the element at 0 although its style says 1. A real change of opacity at the end puts that right. */
 const move = (el, frames, ms, opts) => {
   const waits = opts?.fill === 'backwards', a = el.animate?.(frames, { duration: ms, easing: EASE, ...opts, ...waits && { fill: 'both' } });
-  if (waits) a?.finished.then(() => a.cancel(), () => {});
+  if (waits) a?.finished.then(() => { a.cancel(); el.style.opacity = .99; setTimeout(() => { el.style.opacity = ''; }, 50); }, () => {});
   return a;
 };
 const blocks = n => Array.from({ length: n }, (_, i) => `<i style="--i:${i}"></i>`).join('');
