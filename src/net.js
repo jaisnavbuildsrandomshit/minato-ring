@@ -1,7 +1,6 @@
 // Online rooms. Players connect straight to the host's browser (WebRTC through PeerJS); its public server only introduces them.
 // The host runs the computer drivers and passes everyone's position on. Each player's own car is only ever moved by their own browser.
 // Everything received is from a stranger's browser, so nothing is used before it has been through a clean function.
-import { Peer } from 'peerjs';
 import { SEATS, seat, num, cleanCode, cleanPlayer, cleanRace, cleanState } from './wire.js';
 
 const PREFIX = 'mr2-', LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -12,7 +11,8 @@ const why = e => REASON[e?.type] ?? 'Could not reach the room service. Check you
 export class Room {
   constructor(on, me, race) { this.on = on; this.me = cleanPlayer(me, 'me'); this.race = cleanRace(race); this.players = []; this.links = new Map(); this.busy = false; }
 
-  #open(id) {
+  async #open(id) {
+    const { Peer } = await import('peerjs');      // loading it starts the browser's WebRTC, up to a second on a cold start, so only rooms pay for it
     return new Promise((ok, no) => {
       const p = this.peer = id ? new Peer(id, { debug: 0 }) : new Peer({ debug: 0 }), t = setTimeout(() => no(new Error(why())), 12000);
       p.on('open', v => { clearTimeout(t); ok(v); }); p.on('error', e => { clearTimeout(t); no(Object.assign(new Error(why(e)), { type: e.type })); this.failed?.(why(e)); });
