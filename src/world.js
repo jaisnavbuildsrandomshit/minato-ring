@@ -224,7 +224,7 @@ export function buildWorld(map, reverse = false) {
   }
 
   // ---------- skybridges, gantries, chevrons, cables, lanterns ----------
-  const bridges = first ? [150, 420, 905, 1105, 1690, 1930, 2210, 2520] : [], signsAt = first ? [300, 560, 1020, 1760, 2380] : [];
+  const bridges = first ? [84, 354, 814, 1002, 1574, 1810, 2078, 2374] : [], signsAt = first ? [234, 490, 923, 1644, 2241] : [];
   if (!first) for (let s = 140, k = 0; s < L - 90; s += rr(95, 170), k++) if (s < VIADUCT[0] - 12 || s > VIADUCT[1] + 12) if (k % 2) signsAt.push(s); else if (!city.circuit) bridges.push(s);
   for (const s of bridges) { const p = spot(s, 0); const reach = p.half + WALK + 1.5; box(p.x, 10, p.z, p.yaw, reach, 4.2, 2.1, 1, pick(NEON)); box(p.x, 9.7, p.z, p.yaw, reach, .3, 2.3, 11, [.35, .35, .37]);
     for (let l = -12; l <= 12; l += 4) { const q = spot(s, l); box(q.x, 9.64, q.z, p.yaw, .8, .05, .08, 20, [9, 7.4, 5]); light(q.x, 9.3, q.z, [1, .82, .55], 24, 20, [0, -1, 0]); } }

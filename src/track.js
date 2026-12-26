@@ -4,11 +4,11 @@ import { MAPS } from './maps.js';
 export const HALF = 9;        // road half width on a straight, barrier to centre line; bends are wider, see track.W
 export const WALK = 5;        // pavement width behind the barrier
 
-// Road half width per sample: HALF on a straight, up to 5 m more in a bend (all of it at 70 m radius and tighter). The running maximum keeps it fully wide
+// Road half width per sample: HALF on a straight, up to 5 m more in a bend (all of it at 80 m radius and tighter). The running maximum keeps it fully wide
 // from where a bend starts; the two box filters after it ease it in and out over about 40 m, so the walls have no kink.
 function widths(K) {
   const N = K.length, pass = (a, r, f) => a.map((_, i) => { let out = a[i]; for (let q = i - r; q <= i + r; q++) if (q !== i) out = f(out, a[(q + N) % N]); return out; }), sum = (a, b) => a + b;
-  let w = pass(K.map(k => 5 * Math.max(0, Math.min(1, (Math.abs(k) - 1 / 300) / (1 / 70 - 1 / 300)))), 13, Math.max);
+  let w = pass(K.map(k => 5 * Math.max(0, Math.min(1, (Math.abs(k) - 1 / 300) / (1 / 80 - 1 / 300)))), 13, Math.max);
   for (let p = 0; p < 2; p++) w = pass(w, 5, sum).map(v => v / 11);
   return w.map(v => HALF + v);
 }
