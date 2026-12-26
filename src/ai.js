@@ -1,9 +1,9 @@
 // Rival drivers: a shared racing line, a per-car speed profile, pure-pursuit steering, traffic and recovery.
 import { HALF, track, wrap, at, locate } from './track.js';
-import { gripAt, pullAt } from './physics.js';
+import { gripAt, brakeAt, pullAt, SPECS } from './physics.js';
 
 let N, ds, X, Z, TX, TZ;
-const EDGE = HALF - 1.9, BRAKE = 19;
+const EDGE = HALF - 1.9;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const mod = i => ((i % N) + N) % N;
 
@@ -26,18 +26,18 @@ const bends = () => Float64Array.from({ length: N }, (_, i) => {
   return Math.abs(2 * ((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) / d);
 });
 
-/** Target speed per sample: grip in the bend, then braking (backward) and power (forward) passes. */
+/** Target speed per sample: grip in the bend, then braking (backward) and power (forward) passes with the grip the bend leaves over. */
 function profile(s) {
-  const v = new Float32Array(N), base = .81 * gripAt(s, 0), extra = .81 * (gripAt(s, 1) - gripAt(s, 0));
+  const v = new Float32Array(N), base = .86 * gripAt(s, 0), extra = .86 * (gripAt(s, 1) - gripAt(s, 0)), left = j => Math.sqrt(1 - Math.min(.96, (v[j] * v[j] * curv[j] / gripAt(s, v[j])) ** 2));
   for (let i = 0; i < N; i++) v[i] = Math.min(100, Math.sqrt(base / Math.max(curv[i] - extra, 1e-4)));
-  for (let n = 2 * N; n >= 0; n--) { const i = mod(n), j = mod(n + 1); v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * ds * BRAKE)); }
-  for (let n = 0; n <= 2 * N; n++) { const i = mod(n), j = mod(n - 1); v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * ds * Math.max(pullAt(s, v[j]), 0))); }
+  for (let n = 2 * N; n >= 0; n--) { const i = mod(n), j = mod(n + 1); v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * ds * .8 * brakeAt(s, v[j]) * left(j))); }
+  for (let n = 0; n <= 2 * N; n++) { const i = mod(n), j = mod(n - 1); v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * ds * Math.max(pullAt(s, v[j]), 0) * left(j))); }
   return v;
 }
 const profiles = new Map();
 const profileFor = s => profiles.get(s) || profiles.set(s, profile(s)).get(s);
 /** Works out the racing line for the current track. Call after setTrack. line.speed is the target speed (m/s) per sample for a middling car; Drivers build their own per spec. */
-export function learn() { ({ N, ds, X, Z, TX, TZ } = track); line = relax(); curv = bends(); profiles.clear(); line.speed = profile({ mu: 1.07, cla: 1.6, mass: 1480, power: 480e3, cda: .92, launch: 14 }); }
+export function learn() { ({ N, ds, X, Z, TX, TZ } = track); line = relax(); curv = bends(); profiles.clear(); line.speed = profile(SPECS.kestrel); }
 learn();
 
 export class Driver {
@@ -105,6 +105,7 @@ export class Driver {
     // speed
     let target = Math.min(this.speed[mod(me.i + 1)], this.speed[mod(me.i + Math.round(Math.max(v, 0) * .2 / ds) + 1)]) * this.pace;
     target *= 1 - Math.min(.2, Math.abs(this.offset) * .05);      // off the ideal line, so ease off
+    target *= 1 - clamp((Math.abs(me.lat - line[me.i] - this.lane - this.offset) - 1) * .08, 0, .3);      // knocked wide: slow down until it is back where it planned to be
     if (Math.abs(eta) > .8) target = Math.min(target, 9);
     target = Math.min(target, limit);
     const e = target - v;
