@@ -85,6 +85,15 @@ test('drift: a throttle tap, a brake tap or the drift key starts it, steering se
   const coast = rolling(SPECS.kestrel, 30); run(coast, .8, { throttle: 0, steer: 1 }); run(coast, .5, { throttle: 1 }); assert.equal(coast.drift, 0, 'a long lift is not a tap');
 });
 
+test('drift: the harder into the slide the more it scrubs, so a car too fast for a bend tucks in with the throttle held', () => {
+  for (const [id, spec] of cars) for (const side of [1, -1]) {
+    const slide = steer => { const c = rolling(spec, 27); run(c, .1, { steer: side, throttle: 1 }); run(c, .1, { handbrake: 1 }); Object.assign(c.input, { handbrake: 0, steer: side * steer }); run(c, .4, {}); return c; };
+    const full = slide(1), half = slide(.5), v = pace(full), w = pace(half), cx = full.x - full.vz / v * 50 * side, cz = full.z + full.vx / v * 50 * side; let wide = 0;      // a 50 m bend joined where the slide has taken hold, going half as fast again as it holds
+    for (let i = 0; i < 1.5 * HZ; i++) { full.step(); half.step(); wide = Math.max(wide, Math.hypot(full.x - cx, full.z - cz) - 50); }
+    assert.ok((v - pace(full)) / 1.5 > 2 && pace(full) > 14, `${id}: full lock ${v} to ${pace(full)}`); assert.ok(Math.abs(pace(half) - w) < w * .08, `${id}: half lock ${w} to ${pace(half)}`); assert.ok(wide < 14 - 1.2, `${id} ${side}: ${wide} m wide`);
+  }
+});
+
 test('drift: a held flick the other way swings the car straight into the next slide', () => {
   for (const [id, spec] of cars) for (const v of [20, 32, 48]) for (const side of [1, -1]) {
     const c = rolling(spec, v); run(c, .1, { steer: side, throttle: 1 }); run(c, .1, { handbrake: 1 }); run(c, .9, { handbrake: 0 }); const first = slip(c); let least = 1;
