@@ -10,13 +10,26 @@ const routes = MAPS.flatMap(m => [[m, false], [m, true]]);
 test('circuits: distinct, inside the city, streets apart, straight grid', () => {
   assert.equal(new Set(MAPS.map(m => m.id)).size, MAPS.length);
   for (const [m, rev] of routes) {
-    setTrack(m, rev); const { N, ds, X, Z, K, length } = track, n = `${m.name}${rev ? ' reversed' : ''}`; let near = 1e9, tight = 0;
+    setTrack(m, rev); const { N, ds, X, Z, K, W, length } = track, n = `${m.name}${rev ? ' reversed' : ''}`; let gap = 1e9, tight = 0;
     for (let i = 0; i < N; i++) {
       assert.ok(X[i] > BOUNDS.x0 + 40 && X[i] < BOUNDS.x1 - 40 && Z[i] > BOUNDS.z0 + 40 && Z[i] < BOUNDS.z1 - 40, `${n}: leaves the city`); tight = Math.max(tight, Math.abs(K[i]));
-      for (let j = i + 4; j < N; j += 4) { const a = Math.min(j - i, N - j + i) * ds; if (a > 110) near = Math.min(near, Math.hypot(X[i] - X[j], Z[i] - Z[j])); }
+      for (let j = i + 4; j < N; j += 4) { const a = Math.min(j - i, N - j + i) * ds; if (a > 110) gap = Math.min(gap, Math.hypot(X[i] - X[j], Z[i] - Z[j]) - W[i] - W[j] - 2 * WALK); }
     }
-    assert.ok(near > 2 * (HALF + WALK) + 14, `${n}: streets ${near.toFixed(0)} m apart`); assert.ok(1 / tight > 19, `${n}: radius ${(1 / tight).toFixed(0)}`); assert.ok(length > 1400);
+    assert.ok(gap >= 8, `${n}: ${gap.toFixed(1)} m between the pavements of two streets`); assert.ok(1 / tight > 19, `${n}: radius ${(1 / tight).toFixed(0)}`); assert.ok(length > 1400);
     for (let s = -46; s < 20; s += 2) assert.ok(Math.abs(at(s).k) < .002, `${n}: grid bends at ${s}`);
+  }
+});
+
+test('road width: HALF on the grid, wider in the tightest bend, no kinks, and a car can stand at the new edge', () => {
+  for (const [m, rev] of routes) {
+    setTrack(m, rev); const { N, ds, K, W } = track, n = `${m.name}${rev ? ' reversed' : ''}`;
+    for (let s = m.id === 'canal' ? -20 : -56; s <= 0; s += 2) assert.ok(at(s).half < HALF + .25, `${n}: grid ${at(s).half.toFixed(1)} m wide at ${s}`);      // Canal Weave's grid straight is too short: its back rows stand where the last bend is still easing out
+    let tight = 0; for (let i = 0; i < N; i++) { if (Math.abs(K[i]) > Math.abs(K[tight])) tight = i; assert.ok(Math.abs(W[(i + 1) % N] - W[i]) / ds < .3, `${n}: kink at ${i}`); }
+    assert.ok(W[tight] > HALF + 1.5, `${n}: ${W[tight]} in the tightest bend`);
+    for (const side of [-1, 1]) {
+      const p = at(tight * ds), lat = side * (p.half - 1.6), car = new Car(SPECS.kestrel, p.x - p.tz * lat, p.z + p.tx * lat, Math.atan2(p.tx, p.tz));
+      assert.equal(hitWalls(car, locate), 0); assert.ok(Math.abs(locate(car.x, car.z).lat - lat) < .05, `${n}: pushed off the new edge`);
+    }
   }
 });
 

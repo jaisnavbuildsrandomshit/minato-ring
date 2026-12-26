@@ -1,5 +1,5 @@
-// Circuits, districts and weather. Pure data. Corners are [x, z, radius]; the start line sits on the last edge, 60 m after the last corner.
-// Every circuit fits inside world.js BOUNDS and keeps its streets at least 50 m apart; test/maps.test.js checks that both ways round.
+// Circuits, districts and weather. Pure data. Corners are [x, z, radius]; the start line sits on the last edge, up to 100 m after the last corner.
+// Every circuit fits inside world.js BOUNDS and keeps the pavements of two streets at least 8 m apart; test/maps.test.js checks that both ways round.
 
 // sun: compass angle, height (radians), colour and strength; at night it is the moon. fog: colour and density; amb: sky light on surfaces; sky: base, horizon and city glow colours; cloud: cloud colour; wet: puddles; damp: road sheen; rain: drops in the air
 export const MOOD = {
@@ -59,4 +59,17 @@ export const MAPS = [
   map('bayline', 'Bayline Circuit', 'bay', 'day', 'palm', [[690, -340, 70], [690, 540, 60], [520, 540, 50], [500, 330, 60], [330, 300, 60], [280, 520, 60], [60, 520, 60], [0, 260, 80], [180, 120, 60], [130, -80, 60], [-60, -150, 60], [-60, -340, 50]]),
   map('mapleridge', 'Maple Ridge', 'park', 'rain', 'amber', [[680, 520, 70], [680, 330, 50], [520, 250, 50], [680, 130, 50], [680, -60, 50], [480, -120, 60], [440, -340, 70], [220, -340, 70], [260, -130, 60], [60, -60, 60], [100, 110, 60], [-80, 190, 60], [-80, 520, 60]]),
 ];
+// Every bend is opened up so a car can be drifted through it: 1.6 times the radius written above, at least 42 m, at most 130 m, as far as the edges next to it allow and never tighter than written.
+// The last edge keeps room for the grid: see track.js.
+function open(corners) {
+  const n = corners.length, edge = corners.map(([x, z], i) => { const [u, v] = corners[(i + 1) % n]; return Math.hypot(u - x, v - z); });
+  const per = corners.map(([x, z], i) => { const [px, pz] = corners[(i + n - 1) % n], [qx, qz] = corners[(i + 1) % n]; return 1 / Math.tan(Math.acos(((px - x) * (qx - x) + (pz - z) * (qz - z)) / Math.hypot(px - x, pz - z) / Math.hypot(qx - x, qz - z)) / 2); });      // metres of edge each metre of radius takes
+  const r = corners.map(c => Math.max(c[2], Math.min(130, Math.max(42, 1.6 * c[2]))));
+  for (let again = true; again;) { again = false; for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, over = r[i] * per[i] + r[j] * per[j] + (i === n - 1 ? 150 : 4) - edge[i], a = (r[i] - corners[i][2]) * per[i], b = (r[j] - corners[j][2]) * per[j];
+    if (over > .01 && a + b > .01) { const t = Math.min(1, over / (a + b)); r[i] -= t * a / per[i]; r[j] -= t * b / per[j]; again = true; }
+  } }
+  return corners.map(([x, z], i) => [x, z, Math.round(r[i] * 10) / 10]);
+}
+for (const m of MAPS) m.corners = open(m.corners);
 export const mapById = id => MAPS.find(m => m.id === id) ?? MAPS[0];

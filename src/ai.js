@@ -3,16 +3,16 @@ import { HALF, track, wrap, at, locate } from './track.js';
 import { gripAt, brakeAt, pullAt, SPECS } from './physics.js';
 
 let N, ds, X, Z, TX, TZ;
-const EDGE = HALF - 1.9;
+const MARGIN = 1.9;      // how close to the wall a driver plans to put the middle of the car; the racing line itself takes only a tenth of the extra width in bends, the rest is room to slide
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const mod = i => ((i % N) + N) % N;
 
 // lateral offset (metres right of centre) that minimises curvature, coarse to fine
 function relax() {
-  const { N, X, Z, TX, TZ } = track, o = new Float64Array(N), px = Float64Array.from(X), pz = Float64Array.from(Z);      // px, pz: where the line runs now; all local, which runs much faster
+  const { N, X, Z, TX, TZ } = track, E = track.W.map(w => HALF - MARGIN + .1 * (w - HALF)), o = new Float64Array(N), px = Float64Array.from(X), pz = Float64Array.from(Z);      // px, pz: where the line runs now; all local, which runs much faster
   for (const k of [24, 12, 6, 3, 1]) for (let it = 0; it < 250; it++) for (let i = 0; i < N; i++) {
     const a = i < k ? i - k + N : i - k, b = i + k >= N ? i + k - N : i + k, c = i < 2 * k ? i - 2 * k + N : i - 2 * k, d = i + 2 * k >= N ? i + 2 * k - N : i + 2 * k;
-    const tx = (4 * (px[a] + px[b]) - px[c] - px[d]) / 6 - px[i], tz = (4 * (pz[a] + pz[b]) - pz[c] - pz[d]) / 6 - pz[i]; let w = o[i] + .7 * (-tx * TZ[i] + tz * TX[i]); w = o[i] = w < -EDGE ? -EDGE : w > EDGE ? EDGE : w;
+    const tx = (4 * (px[a] + px[b]) - px[c] - px[d]) / 6 - px[i], tz = (4 * (pz[a] + pz[b]) - pz[c] - pz[d]) / 6 - pz[i]; let w = o[i] + .7 * (-tx * TZ[i] + tz * TX[i]); const e = E[i]; w = o[i] = w < -e ? -e : w > e ? e : w;
     px[i] = X[i] - TZ[i] * w; pz[i] = Z[i] + TX[i] * w;
   }
   return Float32Array.from(o);
@@ -81,7 +81,7 @@ export class Driver {
 
     const ld = this.look + .42 * Math.max(v, 0);
     const ts = mod(Math.round((me.s + ld) / ds));
-    const base = clamp(line[ts] + this.lane, -EDGE, EDGE);
+    const edge = track.W[ts] - MARGIN, base = clamp(line[ts] + this.lane, -edge, edge);
 
     // traffic
     let want = 0, limit = 1e9;
@@ -101,7 +101,7 @@ export class Driver {
       }
     }
     this.offset += clamp(want - this.offset, -5 * dt, 5 * dt);
-    const lat = clamp(base + this.offset, .4 - EDGE, EDGE - .4);
+    const lat = clamp(base + this.offset, .4 - edge, edge - .4);
 
     // pure pursuit: ask for the turn that passes through the aim point
     const p = at(me.s + ld), dx = p.x - p.tz * lat - car.x, dz = p.z + p.tx * lat - car.z;

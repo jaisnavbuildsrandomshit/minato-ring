@@ -44,22 +44,26 @@ export function buildWorld(map, reverse = false) {
       vert([0, 1, 2].map(k => a[k] + n[k] * r0), n, i / sides, 0, m, c); vert([0, 1, 2].map(k => b[k] + n[k] * r1), n, i / sides, l, m, c); }
     for (let i = 0; i < sides; i++) { const q = base + i * 2; mesh.idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
   };
+  /** A lateral position written for a 9 m road, moved to where the road is h wide: on the road it stretches, outside it shifts. */
+  const widen = (l, h) => Math.abs(l) <= HALF ? l * h / HALF : l + Math.sign(l) * (h - HALF);
+  /** How much wider than here the road gets within r m of s, for rigid things that run along it. */
+  const flare = (s, r) => { let most = 0; for (let d = -r; d <= r; d += 4) most = Math.max(most, at(s + d).half); return most - at(s).half; };
   /** Sweep a cross-section [lat, y] along the lap. Each pair of points gets a flat face. */
   const sweep = (prof, s0, s1, m, c, step = 3) => {
     const n = Math.ceil((s1 - s0) / step);
     for (let p = 0; p < prof.length - 1; p++) {
       const [l0, y0] = prof[p], [l1, y1] = prof[p + 1], L = Math.hypot(l1 - l0, y1 - y0), nl = -(y1 - y0) / L, ny = (l1 - l0) / L, base = mesh.pos.length / 3;
       const mm = prof[p + 1][2] ?? m, cc = prof[p + 1][3] ?? c;
-      for (let i = 0; i <= n; i++) { const s = s0 + (s1 - s0) * i / n, q = at(s), rx = -q.tz, rz = q.tx, nn = [rx * nl, ny, rz * nl];
-        vert([q.x + rx * l0, y0, q.z + rz * l0], nn, s, 0, mm, cc); vert([q.x + rx * l1, y1, q.z + rz * l1], nn, s, L, mm, cc); }
+      for (let i = 0; i <= n; i++) { const s = s0 + (s1 - s0) * i / n, q = at(s), rx = -q.tz, rz = q.tx, nn = [rx * nl, ny, rz * nl], w0 = widen(l0, q.half), w1 = widen(l1, q.half);
+        vert([q.x + rx * w0, y0, q.z + rz * w0], nn, s, 0, mm, cc); vert([q.x + rx * w1, y1, q.z + rz * w1], nn, s, L, mm, cc); }
       for (let i = 0; i < n; i++) { const a = base + i * 2; mesh.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     }
   };
-  const spot = (s, lat, y = 0) => { const q = at(s); return { x: q.x - q.tz * lat, y, z: q.z + q.tx * lat, tx: q.tx, tz: q.tz, rx: -q.tz, rz: q.tx, yaw: Math.atan2(q.tx, q.tz) }; };
+  const spot = (s, lat, y = 0) => { const q = at(s), l = widen(lat, q.half); return { x: q.x - q.tz * l, y, z: q.z + q.tx * l, tx: q.tx, tz: q.tz, rx: -q.tz, rz: q.tx, yaw: Math.atan2(q.tx, q.tz), half: q.half }; };
 
   // ---------- road, kerbs, barriers ----------
   const L = track.length;
-  for (let i = 0; i <= track.N; i++) { const q = at(i * track.ds); for (const lat of [-9.4, 9.4]) roads.push(q.x - q.tz * lat, q.z + q.tx * lat, lat, i * track.ds); }
+  for (let i = 0; i <= track.N; i++) { const q = at(i * track.ds); for (const lat of [-9.4, 9.4]) { const l = widen(lat, q.half); roads.push(q.x - q.tz * l, q.z + q.tx * l, lat, i * track.ds); } }      // the old lat goes along, so the lane paint stretches with the road
   for (const e of [-1, 1]) {
     const P = pts => { const a = pts.map(([l, ...r]) => [l * e, ...r]); return e > 0 ? a : a.map((p, i) => [p[0], p[1], ...(i ? pts[i].slice(2) : [])]); };
     const flip = p => e > 0 ? p : p.slice().reverse().map((q, i, a) => i ? [q[0], q[1], ...a[i - 1].slice(2)] : [q[0], q[1]]);
@@ -70,8 +74,8 @@ export function buildWorld(map, reverse = false) {
 
   // ---------- street lots ----------
   const corners = (x, z, yaw, hx, hz) => { const c = Math.cos(yaw), s = Math.sin(yaw), out = []; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 1], [0, -1], [1, 0], [-1, 0]]) out.push([x + a * hx * c + b * hz * s, z - a * hx * s + b * hz * c]); return out; };
-  const clear = (x, z, yaw, hx, hz, gap) => corners(x, z, yaw, hx, hz).every(([px, pz]) => Math.abs(locate(px, pz).lat) > gap && distToTrack(px, pz) > gap);
-  const distToTrack = (x, z) => { const q = locate(x, z); return Math.hypot(track.X[q.i] - x, track.Z[q.i] - z); };
+  const clear = (x, z, yaw, hx, hz, gap) => corners(x, z, yaw, hx, hz).every(([px, pz]) => { const q = locate(px, pz); return Math.abs(q.lat) - (q.half - HALF) > gap && distToTrack(px, pz) > gap; });
+  const distToTrack = (x, z) => { const q = locate(x, z); return Math.hypot(track.X[q.i] - x, track.Z[q.i] - z) - (q.half - HALF); };      // as if the road were 9 m: distances stay the same from its edge
   const cells = (x, z, yaw, hx, hz, f) => { const c = Math.cos(yaw), s = Math.sin(yaw); for (let a = -hx; a <= hx; a += 1.4) for (let b = -hz; b <= hz; b += 1.4) { const i = Math.floor((x + a * c + b * s - BOUNDS.x0) / G), j = Math.floor((z - a * s + b * c - BOUNDS.z0) / G); if (i >= 0 && j >= 0 && i < GX && j < GZ && f(j * GX + i) === false) return false; } return true; };
   const free = (x, z, yaw, hx, hz) => cells(x, z, yaw, hx - .5, hz - .5, k => height[k] === 0);
 
@@ -127,7 +131,7 @@ export function buildWorld(map, reverse = false) {
   if (!city.circuit) for (const side of [-1, 1]) for (let s = 4; s < L - 6;) {
     let done = 0;
     for (const w of [rr(18, 30), rr(12, 18), 10]) {
-      const d = rr(15, 26), q = spot(s + w / 2, side * (HALF + WALK + .7 + d / 2)), yaw = Math.atan2(-side * q.rx, -side * q.rz);
+      const d = rr(15, 26), q = spot(s + w / 2, side * (HALF + WALK + .7 + d / 2 + flare(s + w / 2, w / 2))), yaw = Math.atan2(-side * q.rx, -side * q.rz);
       if (q.x > sea - 32 || !clear(q.x, q.z, yaw, w / 2, d / 2, HALF + WALK - .4) || !free(q.x, q.z, yaw, w / 2, d / 2)) continue;
       building(q.x, q.z, yaw, w, d, rnd() < city.tall ? Math.max(42, rr(...city.high) * open) : rr(...city.low), true); done = w; break;
     }
@@ -159,13 +163,13 @@ export function buildWorld(map, reverse = false) {
   function openLand() {
     const straight = (s, r) => { for (let d = -r; d <= r; d += 4) if (Math.abs(at(s + d).k) > .003) return false; return true; }, area = track.X.reduce((a, x, i) => a + x * track.Z[(i + 1) % track.N] - track.X[(i + 1) % track.N] * track.Z[i], 0), inner = area > 0 ? 1 : -1;
     const claim = (q, yaw, hx, hz) => { if (!clear(q.x, q.z, yaw, hx, hz, HALF + 2.5) || !free(q.x, q.z, yaw, hx, hz)) return false; cells(q.x, q.z, yaw, hx, hz, k => { height[k] = Math.max(height[k], .1); }); return true; };
-    for (let s = -66; s < 80; s += 23) { const w = 22, d = 13, q = spot(s, inner * (HALF + WALK + .7 + d / 2)); if (straight(s, 12) && claim(q, face(s, inner), w / 2, d / 2)) building(q.x, q.z, face(s, inner), w, d, s === 3 ? 13 : 8.5, true); }
+    for (let s = -66; s < 80; s += 23) { const w = 22, d = 13, q = spot(s, inner * (HALF + WALK + .7 + d / 2 + flare(s, w / 2))); if (straight(s, 12) && claim(q, face(s, inner), w / 2, d / 2)) building(q.x, q.z, face(s, inner), w, d, s === 3 ? 13 : 8.5, true); }
     const stand = (s, side, len) => {
-      const q = spot(s, side * 18.4); if (!straight(s, len / 2) || !claim(q, q.yaw, 5.4, len / 2)) return false; const tone = pick([[.10, .42, .95], [.92, .12, .16], [1, .66, .10], [.12, .66, .48]]);
-      for (let r = 0; r < 7; r++) { const p = spot(s, side * (13.7 + r * 1.2)); box(p.x, 0, p.z, p.yaw, .6, .9 + r * .62, len / 2, 10, [.5, .51, .54]); box(p.x, .9 + r * .62, p.z, p.yaw, .28, .34, len / 2 - .4, 10, r % 2 ? tone : [.9, .91, .93]);
-        for (let a = -len / 2 + 1; a < len / 2 - .5; a += rr(.7, 2.1)) { const m = spot(s + a, side * (13.4 + r * 1.2)); prop(PROP.person(Math.floor(rnd() * 40)), m.x, .9 + r * .62, m.z, face(s, side) + rr(-.3, .3)); } }
-      const b = spot(s, side * 22.4), t = spot(s, side * 18); box(b.x, 0, b.z, b.yaw, .3, 9.4, len / 2, 10, [.62, .64, .68]); box(t.x, 9.4, t.z, t.yaw, 5, .35, len / 2 + .6, 11, [.86, .88, .92]); const e = spot(s, side * 13); box(e.x, 9.25, e.z, e.yaw, .12, .65, len / 2 + .6, 10, tone);
-      for (let a = -len / 2 + 5; a < len / 2; a += 10) { const l = spot(s + a, side * 17); box(l.x, 9.3, l.z, l.yaw, .1, .08, 1.6, 20, [16, 14, 11]); light(l.x, 8.8, l.z, [1, .93, .82], 60, 24, [0, -1, 0]); } return true;
+      const o = flare(s, len / 2), q = spot(s, side * (18.4 + o)); if (!straight(s, len / 2) || !claim(q, q.yaw, 5.4, len / 2)) return false; const tone = pick([[.10, .42, .95], [.92, .12, .16], [1, .66, .10], [.12, .66, .48]]);
+      for (let r = 0; r < 7; r++) { const p = spot(s, side * (13.7 + o + r * 1.2)); box(p.x, 0, p.z, p.yaw, .6, .9 + r * .62, len / 2, 10, [.5, .51, .54]); box(p.x, .9 + r * .62, p.z, p.yaw, .28, .34, len / 2 - .4, 10, r % 2 ? tone : [.9, .91, .93]);
+        for (let a = -len / 2 + 1; a < len / 2 - .5; a += rr(.7, 2.1)) { const m = spot(s + a, side * (13.4 + o + r * 1.2) - side * (at(s + a).half - at(s).half)); prop(PROP.person(Math.floor(rnd() * 40)), m.x, .9 + r * .62, m.z, face(s, side) + rr(-.3, .3)); } }
+      const b = spot(s, side * (22.4 + o)), t = spot(s, side * (18 + o)); box(b.x, 0, b.z, b.yaw, .3, 9.4, len / 2, 10, [.62, .64, .68]); box(t.x, 9.4, t.z, t.yaw, 5, .35, len / 2 + .6, 11, [.86, .88, .92]); const e = spot(s, side * (13 + o)); box(e.x, 9.25, e.z, e.yaw, .12, .65, len / 2 + .6, 10, tone);
+      for (let a = -len / 2 + 5; a < len / 2; a += 10) { const l = spot(s + a, side * (17 + o) - side * (at(s + a).half - at(s).half)); box(l.x, 9.3, l.z, l.yaw, .1, .08, 1.6, 20, [16, 14, 11]); light(l.x, 8.8, l.z, [1, .93, .82], 60, 24, [0, -1, 0]); } return true;
     };
     for (const s of [-58, -14, 30]) stand(s, -inner, 42); for (let s = 190; s < L - 150;) s += stand(s, rnd() < .6 ? -inner : inner, 36) ? 210 : 9;
     for (let s = 20, k = 0; s < L - 20; s += 52, k++) {      // floodlight masts
@@ -173,7 +177,7 @@ export function buildWorld(map, reverse = false) {
       for (const y of [15.85, 17.05]) for (const a of [-1.55, -.52, .52, 1.55]) box(f.x + f.tx * a, y, f.z + f.tz * a, f.yaw, .12, .9, .42, 20, [30, 31, 33]); const aim = [-e * h.rx * .5, -.86, -e * h.rz * .5]; light(h.x, 16, h.z, [.92, .96, 1], 620, 64, aim); beam(h.x, 16.4, h.z, [2.6, 2.7, 2.9], aim, .84, 22);
     }
     for (let s = 0; s < L; s += 2) { const k = at(s).k; if (Math.abs(k) < .005) continue; const red = Math.floor(s / 2) % 2 ? [.88, .07, .09] : [.93, .93, .93];      // kerbs on both edges of a bend, tyres behind its outer wall
-      for (const e of [-1, 1]) { const q = spot(s, e * 8.75); box(q.x, 0, q.z, q.yaw, .55, .035, 1.03 + Math.abs(k) * 9, 10, red); }
+      for (const e of [-1, 1]) { const q = spot(s, e * 8.75); box(q.x, 0, q.z, q.yaw, .55, .035, 1.03 + Math.abs(k) * q.half, 10, red); }
       if (Math.abs(k) > .011) { const q = spot(s, -Math.sign(k) * 10.75); for (let j = 0; j < 3; j++) box(q.x, .14 + j * .5, q.z, q.yaw, .5, .46, .92, 10, j === 1 ? red : [.035, .035, .04]); } }
     for (let s = 70; s < L - 60; s += 13) for (const e of [-1, 1]) { const q = spot(s, e * 11.4); if (!straight(s, 8) || rnd() < .3 || distToTrack(q.x, q.z) < 11) continue; box(q.x, 0, q.z, face(s, e), 5.1, 1.25, .1, 11, [.3, .3, .32]); sign(q.x - e * q.rx * .1, 2.02, q.z - e * q.rz * .1, face(s, e), 9.8, 1.7, .2, 0, cell(FASCIAS), pick(NEON)); light(q.x - e * q.rx * 1.5, 2, q.z - e * q.rz * 1.5, pick(NEON), 14, 16, [-e * q.rx, 0, -e * q.rz]); }
     for (let i = 0; i < 3600; i++) { const x = rr(BOUNDS.x0, Math.min(BOUNDS.x1, sea - 30)), z = rr(BOUNDS.z0, BOUNDS.z1), w = Math.sin(x * .021 + seed % 7) + Math.sin(z * .026 + x * .011) + Math.sin(z * .06 - x * .043) * .6; if (w < (i % 9 ? .8 : -.6) || distToTrack(x, z) < 17.5 || !free(x, z, 0, 2, 2)) continue;
@@ -222,13 +226,13 @@ export function buildWorld(map, reverse = false) {
   // ---------- skybridges, gantries, chevrons, cables, lanterns ----------
   const bridges = first ? [150, 420, 905, 1105, 1690, 1930, 2210, 2520] : [], signsAt = first ? [300, 560, 1020, 1760, 2380] : [];
   if (!first) for (let s = 140, k = 0; s < L - 90; s += rr(95, 170), k++) if (s < VIADUCT[0] - 12 || s > VIADUCT[1] + 12) if (k % 2) signsAt.push(s); else if (!city.circuit) bridges.push(s);
-  for (const s of bridges) { const p = spot(s, 0); box(p.x, 10, p.z, p.yaw, HALF + WALK + 1.5, 4.2, 2.1, 1, pick(NEON)); box(p.x, 9.7, p.z, p.yaw, HALF + WALK + 1.5, .3, 2.3, 11, [.35, .35, .37]);
+  for (const s of bridges) { const p = spot(s, 0); const reach = p.half + WALK + 1.5; box(p.x, 10, p.z, p.yaw, reach, 4.2, 2.1, 1, pick(NEON)); box(p.x, 9.7, p.z, p.yaw, reach, .3, 2.3, 11, [.35, .35, .37]);
     for (let l = -12; l <= 12; l += 4) { const q = spot(s, l); box(q.x, 9.64, q.z, p.yaw, .8, .05, .08, 20, [9, 7.4, 5]); light(q.x, 9.3, q.z, [1, .82, .55], 24, 20, [0, -1, 0]); } }
   for (const [s, id] of [[0, 0], ...signsAt.map((s, i) => [s, 1 + i % 5])]) {
     const p = spot(s, 0), start = s === 0, y = start ? 6.4 : 6.9;
     for (const e of [-1, 1]) { const q = spot(s, e * 10.6); tube([q.x, 0, q.z], [q.x, y + 1.6, q.z], .17, .17, [4, 0], [.32, .32, .34]); }
     for (const dy of [-.2, 1.5]) { const u = spot(s, -10.6), v = spot(s, 10.6); tube([u.x, y + dy, u.z], [v.x, y + dy, v.z], .09, .09, [4, 0], [.32, .32, .34]); }
-    if (!start && city.trees > .4 && rnd() < .7) { for (const e of [-1, 1]) { const q = spot(s + 14, e * 10.6); box(q.x, 0, q.z, p.yaw, .5, 9, .5, 10, [.95, .1, .06]); box(q.x, 0, q.z, p.yaw, .75, 1, .75, 10, [.05, .05, .06]); } const q = spot(s + 14, 0); box(q.x, 7.5, q.z, p.yaw, 11, .75, .4, 10, [.95, .1, .06]); box(q.x, 9, q.z, p.yaw, 12.5, .75, .6, 10, [.95, .1, .06]); box(q.x, 9.75, q.z, p.yaw, 13.5, .5, .8, 10, [.05, .05, .06]); box(q.x, 8.25, q.z, p.yaw, .5, .75, .4, 10, [.95, .1, .06]); }   // a shrine gate over the street
+    if (!start && city.trees > .4 && rnd() < .7) { for (const e of [-1, 1]) { const q = spot(s + 14, e * 10.6); box(q.x, 0, q.z, p.yaw, .5, 9, .5, 10, [.95, .1, .06]); box(q.x, 0, q.z, p.yaw, .75, 1, .75, 10, [.05, .05, .06]); } const q = spot(s + 14, 0), x = q.half - HALF; box(q.x, 7.5, q.z, p.yaw, 11 + x, .75, .4, 10, [.95, .1, .06]); box(q.x, 9, q.z, p.yaw, 12.5 + x, .75, .6, 10, [.95, .1, .06]); box(q.x, 9.75, q.z, p.yaw, 13.5 + x, .5, .8, 10, [.05, .05, .06]); box(q.x, 8.25, q.z, p.yaw, .5, .75, .4, 10, [.95, .1, .06]); }   // a shrine gate over the street
     if (start) sign(p.x, y + .65, p.z, p.yaw + Math.PI, 17, 1.7, .3, 0, cell(BOARDS, 0), [1, 1, 1]); else for (const e of [-1, 1]) { const q = spot(s, e * 4.4); sign(q.x, y + .65, q.z, p.yaw + Math.PI, 6.6, 6.6 * 96 / 512 * 1.35, .18, 0, cell(BOARDS, id), [.7, .7, .7]); }
     for (const e of [-1, 0, 1]) { const q = spot(s - 1.5, e * 5); light(q.x, y, q.z, [.9, .95, 1], start ? 60 : 22, 22, [-p.tx, -.3, -p.tz]); }
   }

@@ -1,7 +1,7 @@
 // Ties everything together: loading, garage, race rules, input, camera, effects and automatic quality.
 import * as THREE from 'three';
 import './hud.css';
-import { track, setTrack, at, locate, HALF } from './track.js';
+import { track, setTrack, at, locate } from './track.js';
 import { MAPS, mapById, gripOf } from './maps.js';
 import { skyAt, startOf, DAY } from './sky.js';
 import { reseedSigns } from './signs.js';
@@ -186,7 +186,7 @@ function camera(dt) {
    let d = target - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw = camReady ? camYaw + d * ease(dt, 6.4) : b.yaw;
   const s = Math.sin(camYaw), c = Math.cos(camYaw), far = [5.7, 8.4][view] ?? 0, up = [2.02, 3.1][view] ?? 0, burn = Math.min(1, b.nitroT * 2.5), amp = calm ? 0 : shake * .16 + v01 * v01 * .014 + burn * .012, j = k => (Math.sin(time * 41 + k * 9) + Math.sin(time * 67.3 + k * 5)) * .5 * amp;
   if (view === 2) { const S = Math.sin(b.yaw), C = Math.cos(b.yaw); const up = hero.model.meta.eye; eye.set(b.x + S * 1.25, up + b.heave + j(1) * .4, b.z + C * 1.25); aim.set(eye.x + S * 20, up - .17 - b.pitch * 12, eye.z + C * 20); cam.position.copy(eye); look.copy(aim); }
-  else { const back = far + v01 * 1.5 + clamp(b._ax * .055, -.7, .5) + burn * .8 - b.drift * .2; cam.userData.back = camReady && cam.userData.back ? cam.userData.back + (back - cam.userData.back) * ease(dt, 3) : back; eye.set(b.x - s * cam.userData.back, up - v01 * .2 + j(1), b.z - c * cam.userData.back); const q = locate(eye.x, eye.z, hero.hint), m = HALF + .1; if (Math.abs(q.lat) > m) { const e = q.lat - Math.sign(q.lat) * m; eye.x += q.tz * e; eye.z -= q.tx * e; } cam.position.copy(eye); cam.position.x += j(2); aim.set(b.x + s * 8, 1.22 - v01 * .1, b.z + c * 8); look.copy(aim); }
+  else { const back = far + v01 * 1.5 + clamp(b._ax * .055, -.7, .5) + burn * .8 - b.drift * .2; cam.userData.back = camReady && cam.userData.back ? cam.userData.back + (back - cam.userData.back) * ease(dt, 3) : back; eye.set(b.x - s * cam.userData.back, up - v01 * .2 + j(1), b.z - c * cam.userData.back); const q = locate(eye.x, eye.z, hero.hint), m = q.half + .1; if (Math.abs(q.lat) > m) { const e = q.lat - Math.sign(q.lat) * m; eye.x += q.tz * e; eye.z -= q.tx * e; } cam.position.copy(eye); cam.position.x += j(2); aim.set(b.x + s * 8, 1.22 - v01 * .1, b.z + c * 8); look.copy(aim); }
   lean += ((calm ? 0 : clamp(b.yawRate * v * .0028, -.035, .035)) - lean) * ease(dt, 4); cam.up.set(Math.cos(camYaw) * lean, 1, -Math.sin(camYaw) * lean); cam.lookAt(look); const fov = (view === 2 ? 70 : 60) + v01 * (calm ? 4 : 19) + (calm ? 0 : burn * 9); cam.fov += (fov - cam.fov) * (camReady ? ease(dt, 4) : 1); cam.updateProjectionMatrix(); camReady = true; shake *= Math.exp(-dt * 5);
 }
 
