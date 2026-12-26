@@ -1,0 +1,58 @@
+// The street circuit: a closed polyline with rounded corners, resampled every ~2 m. Pure data and maths, no three.js.
+import { MAPS } from './maps.js';
+// Conventions used everywhere: ground is y = 0, yaw 0 faces +Z, forward = (sin yaw, cos yaw), right = (-cos yaw, sin yaw).
+export const HALF = 9;        // road half width, barrier to centre line
+export const WALK = 5;        // pavement width behind the barrier
+
+function build(CORNERS) {
+  const dense = [], n = CORNERS.length;
+  for (let i = 0; i < n; i++) {
+    const [px, pz] = CORNERS[(i + n - 1) % n], [x, z, r] = CORNERS[i], [qx, qz] = CORNERS[(i + 1) % n];
+    let ax = px - x, az = pz - z, bx = qx - x, bz = qz - z;
+    const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz); ax /= la; az /= la; bx /= lb; bz /= lb;
+    const half = Math.acos(ax * bx + az * bz) / 2, cut = r / Math.tan(half);
+    const sx = x + ax * cut, sz = z + az * cut, ex = x + bx * cut, ez = z + bz * cut;
+    const mx = ax + bx, mz = az + bz, ml = Math.hypot(mx, mz), d = r / Math.sin(half);
+    const cx = x + mx / ml * d, cz = z + mz / ml * d;
+    const a0 = Math.atan2(sz - cz, sx - cx); let da = Math.atan2(ez - cz, ex - cx) - a0;
+    if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+    for (let k = 0; k <= 24; k++) dense.push([cx + r * Math.cos(a0 + da * k / 24), cz + r * Math.sin(a0 + da * k / 24)]);
+  }
+  const acc = [0]; for (let i = 0; i < dense.length; i++) { const a = dense[i], b = dense[(i + 1) % dense.length]; acc.push(acc[i] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
+  const length = acc[dense.length], N = Math.round(length / 2), ds = length / N;
+  const X = new Float64Array(N), Z = new Float64Array(N), TX = new Float64Array(N), TZ = new Float64Array(N), K = new Float64Array(N);
+  // the start line sits on the long straight, 60 m after the last corner
+  const start = acc[dense.length - 1] + 60;
+  for (let i = 0, j = 0; i < N; i++) {
+    const s = (start + i * ds) % length; if (i === 0 || s < acc[j]) j = 0;
+    while (acc[j + 1] < s) j++;
+    const t = (s - acc[j]) / (acc[j + 1] - acc[j] || 1), a = dense[j], b = dense[(j + 1) % dense.length];
+    X[i] = a[0] + (b[0] - a[0]) * t; Z[i] = a[1] + (b[1] - a[1]) * t;
+  }
+  for (let i = 0; i < N; i++) { const a = (i + N - 1) % N, b = (i + 1) % N, l = Math.hypot(X[b] - X[a], Z[b] - Z[a]); TX[i] = (X[b] - X[a]) / l; TZ[i] = (Z[b] - Z[a]) / l; }
+  for (let i = 0; i < N; i++) { const a = (i + N - 1) % N, b = (i + 1) % N; K[i] = (TX[b] * -TZ[a] + TZ[b] * TX[a]) / (2 * ds); }
+  let k = K; for (let p = 0; p < 6; p++) { const o = new Float64Array(N); for (let i = 0; i < N; i++) o[i] = .25 * k[(i + N - 1) % N] + .5 * k[i] + .25 * k[(i + 1) % N]; k = o; }
+  return { N, ds, length, X, Z, TX, TZ, K: k };
+}
+export const track = build(MAPS[0].corners);
+/** Swaps the circuit in place. Backwards laps run the same streets the other way. */
+export const setTrack = (map, reverse = false) => Object.assign(track, build(reverse ? map.corners.toReversed() : map.corners));
+
+export const wrap = s => ((s % track.length) + track.length) % track.length;
+
+/** Centre line at distance s: position, unit tangent, signed curvature (positive bends right). */
+export function at(s) {
+  const f = wrap(s) / track.ds, i = Math.floor(f) % track.N, j = (i + 1) % track.N, t = f - Math.floor(f), { X, Z, TX, TZ, K } = track, m = (a) => a[i] + (a[j] - a[i]) * t;
+  const tx = m(TX), tz = m(TZ), l = Math.hypot(tx, tz);
+  return { x: m(X), z: m(Z), tx: tx / l, tz: tz / l, k: m(K) };
+}
+
+/** Nearest centre line point. lat is metres to the right of it. Pass the previous index as hint to search locally. */
+export function locate(x, z, hint = -1) {
+  const { N, X, Z, TX, TZ, ds } = track; let best = 1e18, b = 0;
+  const from = hint < 0 ? 0 : hint - 20, to = hint < 0 ? N : hint + 21;
+  for (let q = from; q < to; q++) { const i = (q + N) % N, d = (X[i] - x) ** 2 + (Z[i] - z) ** 2; if (d < best) { best = d; b = i; } }
+  if (hint >= 0 && best > 900) return locate(x, z);
+  const dx = x - X[b], dz = z - Z[b], tx = TX[b], tz = TZ[b];
+  return { i: b, s: wrap(b * ds + dx * tx + dz * tz), lat: dx * -tz + dz * tx, tx, tz };
+}

@@ -1,0 +1,260 @@
+/* Instrument cluster: near-white on smoked glass, sodium amber as the one accent, red only for warnings. */
+.hud {
+  --ink: #f2f5f7; --dim: #a9b1ba; --amber: #ffb347; --red: #ff3b30;
+  --glass: rgba(8, 10, 14, .76); --hair: rgba(242, 245, 247, .16);
+  --m: clamp(12px, 2.4vmin + 2px, 40px);
+  --u: clamp(13px, 1.25vmin + 6.4px, 24px); /* type unit */
+  --l: max(var(--m), env(safe-area-inset-left)); --r: max(var(--m), env(safe-area-inset-right));
+  --t: max(var(--m), env(safe-area-inset-top)); --b: max(var(--m), env(safe-area-inset-bottom));
+  --wide: 'Cluster Wide', 'Arial Black', sans-serif;
+  position: fixed; inset: 0; z-index: 10; overflow: hidden; pointer-events: none;
+  color: var(--ink); font: 500 var(--u)/1.25 'Cluster', 'Arial Narrow', sans-serif;
+  font-variant-numeric: tabular-nums; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+.hud *, .hud *::before, .hud *::after { box-sizing: border-box; margin: 0; padding: 0; }
+.hud [hidden] { display: none !important; }
+.hud .scr { position: absolute; inset: 0; visibility: hidden; opacity: 0; transition: opacity .25s, visibility 0s .25s; }
+.hud .scr.on { visibility: visible; opacity: 1; transition: opacity .25s; }
+.hud .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.hud .plate { position: absolute; background: var(--glass); border-top: 1px solid var(--hair); border-radius: 3px; }
+.hud fieldset { border: 0; min-width: 0; }
+.hud legend { color: var(--dim); font-size: .92em; margin-bottom: .3em; }
+
+/* controls */
+.hud button {
+  pointer-events: auto; cursor: pointer; font: 600 1.1em/1 'Cluster', 'Arial Narrow', sans-serif; color: var(--ink);
+  background: var(--glass); border: 1px solid var(--hair); border-radius: 3px; padding: .65em 1em; min-height: 40px;
+}
+.hud button:hover { border-color: var(--ink); }
+.hud button.primary { background: var(--amber); border-color: var(--amber); color: #140d03; font-family: var(--wide); font-size: 1.25em; min-height: 48px; }
+.hud button.primary:hover { background: #ffc36d; }
+.hud :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.hud label { pointer-events: auto; cursor: pointer; position: relative; }
+.hud label input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.hud label input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 3px; }
+.hud .seg { display: flex; }
+.hud .seg legend { float: left; width: 3.9em; flex: none; margin: 0; align-self: center; }
+.hud .seg label { flex: auto; }
+.hud .seg span { display: block; text-align: center; padding: .42em .3em; border-bottom: 2px solid var(--hair); color: var(--dim); font-weight: 600; }
+.hud .seg input:checked + span { color: var(--ink); border-color: var(--amber); background: rgba(242, 245, 247, .08); }
+
+/* loading */
+.hud .loading { background: #07090c; }
+.hud .load { position: absolute; left: var(--l); right: var(--r); bottom: var(--b); display: grid; grid-template-columns: 1fr auto; align-items: end; gap: .5em 1em; }
+.hud .load p { color: var(--dim); font-size: 1.15em; }
+.hud .load b { font: 600 2.6em/1 var(--wide); }
+.hud .bar { grid-column: 1 / -1; height: 3px; background: var(--hair); overflow: hidden; }
+.hud .bar i { display: block; height: 100%; background: var(--amber); transform: scaleX(0); transform-origin: left; }
+
+/* garage: two blocks in the lower corners, the middle belongs to the car */
+.hud .menu .car { left: var(--l); bottom: calc(var(--b) + 1.6em); width: min(21em, 46vw); padding: 1em 1.15em 1.1em; }
+.hud .menu .setup { right: var(--r); bottom: calc(var(--b) + 1.6em); width: min(19em, 45vw); padding: 1em 1.15em 1.15em; display: flex; flex-direction: column; gap: .85em; }
+.hud .tabs { display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: .7em; }
+.hud .tabs span { display: block; text-align: center; padding: .25em 0 .45em; font-weight: 600; font-size: 1.1em; color: var(--dim); border-bottom: 2px solid var(--hair); }
+.hud .tabs input:checked + span { color: var(--ink); border-color: var(--amber); }
+.hud h1 { font: 600 clamp(30px, 8.4vmin, 92px)/1 var(--wide); letter-spacing: -.01em; }
+.hud .car p { margin: .35em 0 .85em; font-size: 1.08em; min-height: 2.5em; color: #d5dae0; }
+.hud .stats { display: grid; grid-template-columns: auto 1fr auto; gap: .28em .9em; align-items: center; }
+.hud .stats dt { color: var(--dim); }
+.hud .stats dd:not(:nth-of-type(2n)) { height: 3px; background: var(--hair); overflow: hidden; }
+.hud .stats dd.none { background: none; }
+.hud .stats dd i { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: transform .35s cubic-bezier(.2, .8, .2, 1); }
+.hud .stats dd:nth-of-type(2n) { text-align: right; font-weight: 600; min-width: 3.8em; }
+.hud .paints { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.hud .paints legend output { color: var(--ink); margin-left: .5em; }
+.hud .paints span { display: block; height: 2.2em; border-radius: 2px; background: linear-gradient(158deg, rgba(255,255,255,.42), rgba(255,255,255,.06) 38%, rgba(0,0,0,.05) 60%, rgba(0,0,0,.45)), var(--c); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+.hud .paints input:checked + span { box-shadow: 0 0 0 2px #0a0c10, 0 0 0 4px var(--amber); }
+.hud .corner { position: absolute; top: var(--t); right: var(--r); display: flex; gap: .6em; }
+.hud .corner .seg { background: var(--glass); border-radius: 3px; }
+.hud .corner .seg span { padding: .55em .8em; }
+.hud .corner button { font-size: 1em; }
+.hud .picks { display: grid; gap: 6px; }
+.hud .picks button { display: flex; justify-content: space-between; align-items: baseline; gap: 1em; text-align: left; background: rgba(242, 245, 247, .07); padding: .6em .8em; }
+.hud .picks span { color: var(--dim); font-weight: 500; }
+.hud .setup .row { flex-wrap: nowrap; }
+.hud .setup .row .primary { flex: 2; }
+.hud .credit { position: absolute; left: var(--l); right: var(--r); bottom: max(5px, env(safe-area-inset-bottom)); font-size: max(11px, .72em); color: var(--dim); text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+
+.hud .garage { display: contents; }
+/* with the height for it, one column on the left leaves the whole right side to the car */
+@media (min-height: 681px) and (min-width: 801px) {
+  .hud .garage { position: absolute; left: var(--l); bottom: calc(var(--b) + 1.6em); width: 21em; display: flex; flex-direction: column; gap: 2px; }
+  .hud .menu .garage .plate { position: static; width: auto; }
+}
+
+/* maps */
+.hud .maps { background: rgba(5, 7, 10, .93); padding: var(--t) var(--r) var(--b) var(--l); display: flex; flex-direction: column; gap: 1em; }
+.hud .maps header { display: flex; align-items: center; gap: 1.2em; flex-wrap: wrap; }
+.hud .maps h2 { margin: 0 auto 0 0; }
+.hud .way { width: 15em; }
+.hud .cards { flex: 1; min-height: 0; overflow: auto; pointer-events: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5em, 1fr)); gap: 10px; align-content: start; padding: 4px; }
+.hud .cards span { display: grid; grid-template-rows: 1fr auto auto; height: 13em; padding: .8em .9em; background: rgba(242, 245, 247, .05); border: 1px solid transparent; border-radius: 3px; }
+.hud .cards svg { width: 100%; height: 100%; min-height: 0; fill: none; stroke: var(--dim); stroke-width: 20; stroke-linejoin: round; }
+.hud .cards b { font: 600 1.02em/1.3 var(--wide); margin-top: .5em; }
+.hud .cards em { font-style: normal; color: var(--dim); }
+.hud .cards label:hover span { border-color: var(--hair); }
+.hud .cards input:checked + span { border-color: var(--amber); background: rgba(242, 245, 247, .1); }
+.hud .cards input:checked + span svg { stroke: var(--amber); }
+
+/* upgrades and online share the left-hand sheet, with the car still in view */
+.hud .upgrades, .hud .online { background: linear-gradient(90deg, rgba(5, 7, 10, .94) 0, rgba(5, 7, 10, .8) 26em, rgba(5, 7, 10, 0) 44em); }
+.hud .upgrades .sheet, .hud .online .sheet { width: min(24em, 100% - 2 * var(--m)); gap: .8em; }
+.hud .sheet .hint { color: var(--dim); font-size: .95em; }
+.hud .upgrades ul { list-style: none; display: grid; gap: 2px; }
+.hud .upgrades li { display: grid; grid-template-columns: 1fr auto 5.4em; gap: 1em; align-items: center; background: var(--glass); padding: .7em .8em; }
+.hud .upgrades li b { display: block; font-size: 1.2em; }
+.hud .upgrades li span { color: var(--dim); }
+.hud .pips { display: flex; gap: 4px; }
+.hud .pips i { width: 9px; height: 22px; background: var(--hair); }
+.hud .pips i.on { background: var(--amber); }
+.hud button:disabled { opacity: .5; cursor: default; border-color: var(--hair); }
+.hud .enter { display: grid; gap: .9em; }
+.hud .field { display: grid; gap: .35em; color: var(--dim); cursor: auto; }
+.hud .field input { position: static; opacity: 1; width: 100%; min-width: 0; height: 44px; cursor: text; pointer-events: auto; -webkit-user-select: text; user-select: text; padding: 0 .7em; font: 600 1.15em 'Cluster', 'Arial Narrow', sans-serif; color: var(--ink); background: rgba(8, 10, 14, .8); border: 1px solid #6c7682; border-radius: 3px; }
+.hud .field span { display: flex; gap: 6px; }
+.hud .field [name=code] { text-transform: uppercase; letter-spacing: .12em; }
+.hud .lobby { display: grid; gap: .7em; }
+.hud .code { font: 600 clamp(38px, 9vmin, 84px)/1 var(--wide); letter-spacing: .06em; color: var(--amber); pointer-events: auto; -webkit-user-select: text; user-select: text; }
+.hud .lobby ol { list-style: none; display: grid; gap: 2px; }
+.hud .lobby li { display: flex; justify-content: space-between; background: var(--glass); padding: .55em .8em; }
+.hud .lobby li span { color: var(--dim); }
+.hud .net-only, .hud.net .solo-only { display: none; }
+.hud.net .net-only { display: block; color: var(--dim); }
+.hud .finish .earned { color: var(--amber); font-weight: 600; }
+
+/* race */
+.hud .tags span { position: absolute; left: 0; top: 0; padding: .1em .5em; background: var(--glass); border-radius: 3px; font-weight: 600; white-space: nowrap; }
+.hud .drift, .hud .pop { position: absolute; left: 50%; translate: -50% 0; font: 600 1.7em/1.2 var(--wide); text-shadow: 0 1px 10px #000, 0 0 3px #000; white-space: nowrap; }
+.hud .drift { bottom: 21%; }
+.hud .pop { top: 27%; color: var(--amber); animation: hud-in .2s cubic-bezier(.2, .8, .2, 1); }
+.hud .place { left: var(--l); top: var(--t); padding: .55em .9em .7em; min-width: 8.6em; }
+.hud .place b { font: 600 3em/1 var(--wide); }
+.hud .place span { font-size: 1.35em; color: var(--dim); margin-left: .35em; }
+.hud .place p { margin: .1em 0 .4em; font-size: 1.1em; }
+.hud .place .bar { height: 2px; }
+.hud .place .bar i { background: var(--ink); }
+.hud .times { right: var(--r); top: var(--t); padding: .55em .9em .65em; display: grid; grid-template-columns: auto auto; gap: .05em 1.3em; align-items: baseline; }
+.hud .times dt { color: var(--dim); }
+.hud .times dd { text-align: right; font-weight: 600; min-width: 4.6em; font-size: 1.1em; }
+.hud .times .now { font-size: 2em; line-height: 1.05; }
+.hud .map { left: var(--l); bottom: var(--b); width: clamp(132px, 29vmin, 320px); padding: 6px; }
+.hud .map svg { display: block; width: 100%; fill: none; }
+.hud .map .road { stroke: #3d454f; stroke-width: 30; stroke-linejoin: round; }
+.hud .map .line { stroke: var(--ink); stroke-width: 7; stroke-linejoin: round; }
+.hud .map .start { stroke: var(--amber); stroke-width: 12; }
+.hud .map circle { fill: #aeb8c2; stroke: #07090c; stroke-width: 6; }
+.hud .map circle.me { fill: var(--amber); }
+.hud .map circle.off { display: none; }
+
+.hud .dial { position: absolute; right: var(--r); bottom: var(--b); width: clamp(190px, 41vmin, 440px); aspect-ratio: 1; }
+.hud .dial svg { display: block; width: 100%; height: 100%; text-anchor: middle; }
+.hud .dial .face { fill: rgba(7, 9, 13, .8); }
+.hud .dial .bezel { fill: none; stroke: var(--hair); stroke-width: 1.5; }
+.hud .dial .rail, .hud .dial .fill { fill: none; stroke: rgba(242, 245, 247, .1); stroke-width: 9; }
+.hud .dial .fill { stroke: var(--ink); stroke-dasharray: 100 100; stroke-dashoffset: 100; }
+.hud .dial .fill.over { stroke: var(--red); }
+.hud .dial .zone { fill: none; stroke: var(--red); stroke-width: 5; }
+.hud .dial .tick { stroke: #7d8691; stroke-width: 1.5; }
+.hud .dial .tick.major { stroke: var(--ink); stroke-width: 3; }
+.hud .dial .tick.red { stroke: var(--red); }
+.hud .dial .needle { fill: var(--amber); }
+.hud .dial text { fill: var(--ink); font-family: 'Cluster', 'Arial Narrow', sans-serif; font-weight: 600; }
+.hud .dial .num { font-size: 21px; }
+.hud .dial .num.red { fill: var(--red); }
+.hud .dial .speed text { font-family: var(--wide); font-size: 96px; }
+.hud .dial .unit, .hud .dial .gearlabel { fill: var(--dim); font-size: 19px; font-weight: 500; }
+.hud .dial .gear { font-family: var(--wide); font-size: 46px; fill: var(--amber); }
+.hud .dial .shift rect { fill: rgba(242, 245, 247, .1); }
+.hud .dial .n1 rect:nth-child(1), .hud .dial .n2 rect:nth-child(-n+2) { fill: var(--amber); }
+.hud .dial .n3 rect { fill: var(--red); }
+.hud .dial .boostrail { fill: rgba(242, 245, 247, .14); }
+.hud .dial .boost { fill: var(--amber); transform-origin: 140px 0; transform: scaleX(0); }
+.hud .dial .boost.now { fill: #fff; }
+.hud .dial .boost.s2 { fill: #6fd3ff; }
+.hud .dial .boost.s3 { fill: #c58bff; }
+
+.hud .wrong { position: absolute; left: 50%; top: var(--t); translate: -50% 0; display: flex; align-items: center; gap: .45em; white-space: nowrap; background: #a60f07; border: 1px solid var(--red); border-radius: 3px; padding: .35em .9em; font: 600 1.6em/1.2 var(--wide); }
+.hud .wrong svg { width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-width: 2.4; }
+.hud .count { position: absolute; left: 50%; top: 18%; translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 1vmin; }
+.hud .count b { font: 600 clamp(84px, 24vmin, 260px)/1 var(--wide); text-shadow: 0 2px 24px rgba(0, 0, 0, .75), 0 0 2px #000; animation: hud-in .28s cubic-bezier(.2, .8, .2, 1); }
+.hud .count.go b { color: var(--amber); }
+.hud .count div { display: flex; gap: 8px; padding: 8px; background: var(--glass); border-radius: 3px; }
+.hud .count i { width: clamp(26px, 6vmin, 62px); height: 8px; background: #2b3038; }
+.hud .count i.lit { background: var(--red); }
+.hud .count.go i { background: var(--amber); }
+@keyframes hud-in { from { transform: scale(1.25); opacity: 0; } }
+
+/* paused and finish share a left-hand sheet */
+.hud .paused, .hud .finish { background: linear-gradient(90deg, rgba(5, 7, 10, .94) 0, rgba(5, 7, 10, .82) 34em, rgba(5, 7, 10, .3)); }
+.hud .sheet { position: absolute; left: var(--l); top: 0; bottom: 0; width: min(19em, 100% - 2 * var(--m)); display: flex; flex-direction: column; justify-content: safe center; gap: .5em; overflow: auto; pointer-events: auto; padding: var(--t) 5px var(--b); }
+.hud .sheet > * { flex: none; }
+.hud h2 { font: 600 clamp(26px, 6.4vmin, 68px)/1.05 var(--wide); margin-bottom: .25em; }
+.hud .sheet > button { text-align: left; }
+.hud .sheet .seg { margin-top: .6em; }
+.hud .finish .sheet { width: min(33em, 100% - 2 * var(--m)); }
+.hud .finish p { font-size: 1.2em; color: var(--dim); }
+.hud table { border-collapse: collapse; font-size: 1.15em; margin-bottom: .6em; }
+.hud td { padding: .3em .6em; border-bottom: 1px solid var(--hair); }
+.hud td:first-child { width: 2.2em; color: var(--dim); }
+.hud td:last-child { text-align: right; font-weight: 600; }
+.hud tr.me td { background: var(--amber); color: #140d03; font-weight: 600; }
+.hud .row { display: flex; gap: .6em; flex-wrap: wrap; }
+.hud .row button { flex: 1; }
+
+.hud .race[inert] :is(.steer, .pedals, .pausebtn) { display: none; }
+
+/* short screens (phones on their side, small windows) */
+@media (max-height: 520px) {
+  .hud { --u: 13px; --m: 10px; }
+  .hud .menu .car, .hud .menu .setup { padding: .7em .85em .8em; }
+  .hud .menu .setup { gap: .55em; }
+  .hud .tabs { margin-bottom: .45em; }
+  .hud .car p { margin: .25em 0 .5em; }
+  .hud h1 { font-size: clamp(28px, 9vmin, 46px); }
+  .hud .stats { gap: .1em .8em; }
+  .hud .paints span { height: 1.9em; }
+  .hud .corner { min-height: 34px; padding: .4em .8em; }
+  .hud .sheet { gap: .35em; }
+  .hud .sheet button { min-height: 36px; padding: .45em .9em; }
+  .hud .sheet .seg { margin-top: .2em; }
+  .hud .row button { min-height: 44px; }
+  .hud table { font-size: 1em; }
+  .hud td { padding: .12em .5em; }
+}
+
+/* touch: thumbs own the lower corners, the dial moves to the middle and the map up under the place */
+.hud.touch .dial { right: auto; left: 50%; translate: -50% 0; width: clamp(150px, 40vmin, 300px); }
+.hud.touch .wrong { top: calc(var(--t) + 52px); font-size: 1.3em; }
+.hud.touch .map { bottom: auto; top: calc(var(--t) + 7.4em); width: clamp(96px, 24vmin, 220px); }
+.hud .steer { position: absolute; left: 0; bottom: 0; width: 36%; height: 52%; pointer-events: auto; touch-action: none; }
+.hud .steer .rail { position: absolute; left: var(--l); bottom: calc(var(--b) + 26px); width: 168px; height: 60px; border-radius: 30px; background: var(--glass); border: 1px solid var(--hair); display: grid; place-items: center; }
+.hud .steer i { width: 48px; height: 48px; border-radius: 50%; background: var(--ink); opacity: .85; }
+.hud .pedals { position: absolute; right: var(--r); bottom: var(--b); display: grid; grid-template-columns: repeat(2, clamp(68px, 17vmin, 108px)); grid-template-rows: clamp(52px, 13vmin, 86px) clamp(74px, 20vmin, 128px); gap: 8px; }
+.hud .pedal { touch-action: none; padding: 0; }
+.hud .pedal.gas { border-color: var(--amber); }
+.hud .pedal.down { background: var(--ink); color: #0a0c10; }
+.hud .pausebtn { position: absolute; left: 50%; top: var(--t); translate: -50% 0; width: 46px; height: 44px; display: flex; justify-content: center; align-items: center; gap: 5px; padding: 0; }
+.hud .pausebtn i { width: 4px; height: 16px; background: var(--ink); }
+@media (max-width: 800px) {
+  .hud.touch .dial { left: 49%; width: clamp(140px, 38vmin, 200px); }
+}
+/* upright phones: stack instead of overlapping */
+@media (orientation: portrait) and (max-width: 640px) {
+  .hud .menu .car, .hud .menu .setup { left: var(--l); right: var(--r); width: auto; }
+  .hud .menu .car { bottom: auto; top: calc(var(--t) + 52px); }
+  .hud .car p { display: none; }
+  .hud.touch .dial { bottom: 46%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud *, .hud .scr { transition: none !important; animation: none !important; }
+}
+.credit a { color: inherit; pointer-events: auto; }
+/* short touch screens: keep the dial off the car, between the lap times and the pedals */
+@media (max-height: 560px) and (orientation: landscape) { .hud.touch .dial { left: auto; right: var(--r); bottom: auto; top: calc(var(--t) + 27vh); translate: 0 0; width: clamp(110px, 35vh, 170px); } }
+.hud .cards, .hud .sheet { scrollbar-width: thin; scrollbar-color: #6c7682 transparent; }
+@media (orientation: portrait) and (max-width: 640px) { .hud .pausebtn { left: auto; right: var(--r); top: calc(var(--t) + 7em); translate: 0 0; } .hud.touch .wrong { top: calc(var(--t) + 16em); } }
+.hud .load .tip { grid-column: 1 / -1; color: var(--ink); font-size: 1.5em; max-width: 34em; margin-bottom: .6em; }
+.hud .keys { display: grid; grid-template-columns: auto 1fr; gap: .3em 1em; margin-top: .8em; }
+.hud .keys dt { color: var(--dim); }
+.hud.touch .keys { display: none; }

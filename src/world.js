@@ -1,0 +1,226 @@
+// Generates the city around the circuit: buildings, signs, street furniture, and every light they emit. Data only, no three.js.
+import { track, at, locate, HALF, WALK } from './track.js';
+import { BLADES, FASCIAS, SCREENS, BOARDS, cell } from './signs.js';
+
+export const BOUNDS = { x0: -150, z0: -410, x1: 750, z1: 620 };
+const VIADUCT = [0, 0];                       // stretch of the lap that runs under an elevated expressway
+export const inTunnel = s => s > VIADUCT[0] && s < VIADUCT[1];
+
+let seed = 7;
+const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const rr = (a, b) => a + (b - a) * rnd(), pick = a => a[Math.floor(rnd() * a.length)];
+
+// Real signage colours: warm tungsten and sodium dominate, saturated neon is the accent.
+const NEON = [[1, .16, .22], [1, .1, .42], [.1, .75, 1], [.15, 1, .72], [1, .5, .08], [1, .78, .35], [.55, .3, 1], [.9, .95, 1]];
+const SHOP = [[1, .72, .42], [1, .8, .55], [.8, .92, 1], [1, .58, .3], [.65, .95, 1], [1, .35, .4], [.75, 1, .85]];
+
+// ---------- occupancy raster: building heights on a 2 m grid, used for placement and for light occlusion ----------
+const G = 2, GX = Math.ceil((BOUNDS.x1 - BOUNDS.x0) / G), GZ = Math.ceil((BOUNDS.z1 - BOUNDS.z0) / G);
+const height = new Float32Array(GX * GZ);
+const heightAt = (x, z) => { const i = Math.floor((x - BOUNDS.x0) / G), j = Math.floor((z - BOUNDS.z0) / G); return i < 0 || j < 0 || i >= GX || j >= GZ ? 0 : height[j * GX + i]; };
+
+export function buildWorld(map, reverse = false) {
+  const city = map.city, first = !!map.viaduct && !reverse; seed = map.seed ?? [...map.id].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) | 0, reverse ? 5 : 3); height.fill(0);
+  [VIADUCT[0], VIADUCT[1]] = first ? map.viaduct : (map.via ?? (map.viaduct ? [.44, .55] : [0, 0])).map(v => v * track.length);
+  const boxes = [], signs = [], lights = [], roads = [];
+  const mesh = { pos: [], nor: [], uv: [], mat: [], col: [], idx: [] };       // merged static geometry
+  // style: 0 flats, 1 curtain glass, 2 brick, 3 industrial panel, 4 tiled office, 10 concrete, 11 metal, 12 shutter, 20 glowing. +.5 = has shopfronts
+  const box = (x, y, z, yaw, hx, h, hz, style, tint = [1, 1, 1], sd = rnd()) => boxes.push(x, y, z, yaw, hx, h, hz, style, ...tint, sd);
+  const light = (x, y, z, c, power, range, n = [0, 0, 0]) => lights.push({ x, y, z, r: c[0] * power, g: c[1] * power, b: c[2] * power, range, n });
+  const sign = (x, y, z, yaw, w, h, d, type, uv, tint, sd = rnd()) => signs.push(x, y, z, yaw, w, h, d, type, ...uv, ...tint, sd);
+
+  // ---------- merged mesh helpers. mat = [texture layer, emissive strength] ----------
+  const vert = (p, n, u, v, m, c) => { mesh.pos.push(...p); mesh.nor.push(...n); mesh.uv.push(u, v); mesh.mat.push(...m); mesh.col.push(...c); return mesh.pos.length / 3 - 1; };
+  const tube = (a, b, r0, r1, m, c, sides = 8) => {
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d) || 1; d.forEach((_, i) => d[i] /= l);
+    let u = Math.abs(d[1]) > .9 ? [1, 0, 0] : [0, 1, 0]; u = [u[1] * d[2] - u[2] * d[1], u[2] * d[0] - u[0] * d[2], u[0] * d[1] - u[1] * d[0]]; const ul = Math.hypot(...u); u = u.map(v => v / ul);
+    const w = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]], base = mesh.pos.length / 3;
+    for (let i = 0; i <= sides; i++) { const t = i / sides * 6.28318, n = [0, 1, 2].map(k => u[k] * Math.cos(t) + w[k] * Math.sin(t));
+      vert([0, 1, 2].map(k => a[k] + n[k] * r0), n, i / sides, 0, m, c); vert([0, 1, 2].map(k => b[k] + n[k] * r1), n, i / sides, l, m, c); }
+    for (let i = 0; i < sides; i++) { const q = base + i * 2; mesh.idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+  };
+  /** Sweep a cross-section [lat, y] along the lap. Each pair of points gets a flat face. */
+  const sweep = (prof, s0, s1, m, c, step = 3) => {
+    const n = Math.ceil((s1 - s0) / step);
+    for (let p = 0; p < prof.length - 1; p++) {
+      const [l0, y0] = prof[p], [l1, y1] = prof[p + 1], L = Math.hypot(l1 - l0, y1 - y0), nl = -(y1 - y0) / L, ny = (l1 - l0) / L, base = mesh.pos.length / 3;
+      const mm = prof[p + 1][2] ?? m, cc = prof[p + 1][3] ?? c;
+      for (let i = 0; i <= n; i++) { const s = s0 + (s1 - s0) * i / n, q = at(s), rx = -q.tz, rz = q.tx, nn = [rx * nl, ny, rz * nl];
+        vert([q.x + rx * l0, y0, q.z + rz * l0], nn, s, 0, mm, cc); vert([q.x + rx * l1, y1, q.z + rz * l1], nn, s, L, mm, cc); }
+      for (let i = 0; i < n; i++) { const a = base + i * 2; mesh.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    }
+  };
+  const spot = (s, lat, y = 0) => { const q = at(s); return { x: q.x - q.tz * lat, y, z: q.z + q.tx * lat, tx: q.tx, tz: q.tz, rx: -q.tz, rz: q.tx, yaw: Math.atan2(q.tx, q.tz) }; };
+
+  // ---------- road, kerbs, barriers ----------
+  const L = track.length;
+  for (let i = 0; i <= track.N; i++) { const q = at(i * track.ds); for (const lat of [-9.4, 9.4]) roads.push(q.x - q.tz * lat, q.z + q.tx * lat, lat, i * track.ds); }
+  for (const e of [-1, 1]) {
+    const P = pts => { const a = pts.map(([l, ...r]) => [l * e, ...r]); return e > 0 ? a : a.map((p, i) => [p[0], p[1], ...(i ? pts[i].slice(2) : [])]); };
+    const flip = p => e > 0 ? p : p.slice().reverse().map((q, i, a) => i ? [q[0], q[1], ...a[i - 1].slice(2)] : [q[0], q[1]]);
+    // concrete barrier with a steel cap and a thin amber marker strip facing the road
+    sweep(flip(P([[9.35, 0], [9.5, .18], [9.62, .74], [9.62, .80, [4, 5.5], [1, .56, .16]], [9.66, .98], [9.94, .98, [4, 0], [.5, .5, .52]], [10.1, .1]])), 0, L, [3, 0], [.62, .62, .64]);
+    sweep(flip(P([[10.1, .14], [HALF + WALK + 2.4, .14]])), 0, L, [1, 0], [.55, .55, .58]);
+  }
+
+  // ---------- street lots ----------
+  const corners = (x, z, yaw, hx, hz) => { const c = Math.cos(yaw), s = Math.sin(yaw), out = []; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 1], [0, -1], [1, 0], [-1, 0]]) out.push([x + a * hx * c + b * hz * s, z - a * hx * s + b * hz * c]); return out; };
+  const clear = (x, z, yaw, hx, hz, gap) => corners(x, z, yaw, hx, hz).every(([px, pz]) => Math.abs(locate(px, pz).lat) > gap && distToTrack(px, pz) > gap);
+  const distToTrack = (x, z) => { const q = locate(x, z); return Math.hypot(track.X[q.i] - x, track.Z[q.i] - z); };
+  const cells = (x, z, yaw, hx, hz, f) => { const c = Math.cos(yaw), s = Math.sin(yaw); for (let a = -hx; a <= hx; a += 1.4) for (let b = -hz; b <= hz; b += 1.4) { const i = Math.floor((x + a * c + b * s - BOUNDS.x0) / G), j = Math.floor((z - a * s + b * c - BOUNDS.z0) / G); if (i >= 0 && j >= 0 && i < GX && j < GZ && f(j * GX + i) === false) return false; } return true; };
+  const free = (x, z, yaw, hx, hz) => cells(x, z, yaw, hx - .5, hz - .5, k => height[k] === 0);
+
+  function building(x, z, yaw, w, d, h, street) {
+    const hx = w / 2, hz = d / 2, c = Math.cos(yaw), s = Math.sin(yaw), P = (a, b) => [x + a * c + b * s, z - a * s + b * c], n = [s, 0, c];
+    const tall = h > 42, style = tall ? pick([1, 1, 4, 3, 0]) : pick(city.styles), tint = pick(SHOP), accent = pick(NEON), tone = .75 + rnd() * .4;
+    const podium = tall ? rr(12, 22) : h;
+    cells(x, z, yaw, hx, hz, k => { height[k] = Math.max(height[k], podium); });
+    box(x, 0, z, yaw, hx, podium, hz, (tall ? pick([2, 3, 4]) : style) + (street ? .5 : 0), tint);
+    box(x, podium, z, yaw, hx + .18, .5, hz + .18, 10, [tone, tone, tone]);
+    let top = podium, thx = hx, thz = hz;
+    if (tall) {
+      thx = hx * rr(.62, .88); thz = hz * rr(.62, .88);
+      cells(x, z, yaw, thx, thz, k => { height[k] = h; });
+      const mid = podium + (h - podium) * rr(.5, .8); box(x, podium + .5, z, yaw, thx, mid - podium - .5, thz, style, accent);
+      box(x, mid, z, yaw, thx + .3, .8, thz + .3, 11, [.5, .5, .55]);
+      thx *= rr(.6, .95); thz *= rr(.6, .95); box(x, mid + .8, z, yaw, thx, h - mid, thz, style, accent); top = h + .8;
+      box(x, top, z, yaw, thx * .5, rr(3, 7), thz * .5, 11, [.4, .4, .42]);
+      if (rnd() < .55) box(x, top + 5, z, yaw, .12, rr(8, 22), .12, 11);
+      if (rnd() < .4) for (const a of [-1, 1]) { const q = P(a * (thx + .1), thz + .1); box(q[0], mid, q[1], yaw, .12, h - mid, .12, 20, accent.map(v => v * 2.2)); }
+    } else for (let i = 0; i < 5; i++) { const q = P(rr(-hx * .8, hx * .8), rr(-hz * .8, hz * .8)); box(q[0], top + .5, q[1], yaw, rr(.5, 1.8), rr(.8, 2.6), rr(.5, 1.6), 11, [.45, .45, .47]); }
+    if (!street) return;
+
+    // --- everything the driver passes at eye level ---
+    for (let a = -hx + 3; a < hx - 1; a += 6) { const q = P(a, hz + 1.1); light(q[0], 2.6, q[1], tint, 16, 17, n); }
+    const canopy = P(0, hz + .8); if (rnd() < .6) box(canopy[0], 4.15, canopy[1], yaw, hx * rr(.6, .95), .16, .9, 11, [.3, .3, .32]);
+    const fasciaW = Math.min(w * .8, rr(6, 11)), fh = fasciaW * 96 / 512, fp = P(rr(-1, 1), hz + .22), ft = pick(NEON);
+    sign(fp[0], 4.9 + fh / 2, fp[1], yaw, fasciaW, fh, .22, 0, cell(FASCIAS), ft); { const q = P(0, hz + 1.4); light(q[0], 5.4, q[1], ft, 40, 24, n); }
+    // blade signs hang over the pavement, facing along the street
+    for (let k = 0, m = Math.round((1 + Math.floor(rnd() * 3)) * city.ads); k < m; k++) {
+      const bw = rr(1.1, 2), bh = bw * rr(4.4, 6), y = rr(6.5, Math.max(8, podium - bh / 2)) + bh / 2, q = P(rr(-hx + 1, hx - 1), hz + .35 + bw / 2), t = pick(NEON);
+      sign(q[0], y, q[1], yaw + Math.PI / 2, bw, bh, .28, 0, cell(BLADES), t);
+      for (const e of [-1, 1]) light(q[0] + e * c * .9, y, q[1] - e * s * .9, t, 34, 26, [e * c, 0, -e * s]);
+    }
+    let sx = 0, sy = 0; if (rnd() < .28 * city.ads && podium > 11) { const sw = rr(6, Math.min(w * .8, 11)), sh = Math.min(sw * rr(1, 1.5), podium - 7.2), q = P(0, hz + .3), t = pick(NEON); sx = sw / 2 + .9; sy = 7.2 + sh;
+      sign(q[0], 7.2 + sh / 2, q[1], yaw, sw, sh, .4, 1, cell(SCREENS), [1, 1, 1]); const g = P(0, hz + 3); light(g[0], 6.6 + sh / 2, g[1], t.map(v => v * .6 + .3), 95, 42, n); }
+    if (!tall && rnd() < .4 * city.ads) { const sw = Math.min(w * .7, 9), q = P(0, hz - .5), t = pick(NEON); sign(q[0], top + 2.4, q[1], yaw, sw, sw * 96 / 512 * 1.4, .3, 0, cell(FASCIAS), t); const g = P(0, hz + 1.5); light(g[0], top + 2, g[1], t, 26, 26, n); }
+    if (rnd() < .3) { const q = P(rr(-hx + 1, hx - 1), hz + .55); sign(q[0], 1.1, q[1], yaw, 1, 1.95, .8, 0, cell(BOARDS, 6 + Math.floor(rnd() * 2)), [1, 1, 1]); const g = P(0, hz + 1.6); light(g[0], 1.4, g[1], [.75, .9, 1], 5, 9, n); }
+    // air conditioners, balconies, conduits
+    const floors = Math.floor((podium - 5.2) / 3.5);
+    for (let f = 0; f < floors; f++) for (let a = -hx + 1.6; a < hx - 1; a += 3.1) {
+      const y = 5 + f * 3.5; const clear = (y < 7 && Math.abs(a) < fasciaW / 2 + 2) || (y < sy && Math.abs(a) < sx);   // keep signs unobstructed
+      if (rnd() < .3) { if (clear) continue; const q = P(a, hz + .2); box(q[0], y + .1, q[1], yaw, .42, .62, .2, 11, [.62, .62, .6]); }
+      else if (style === 0 && rnd() < .35) { if (clear) continue; const q = P(a, hz + .5); box(q[0], y, q[1], yaw, 1.25, 1.02, .5, pick([10, 11]), [.4, .4, .42]); }
+    }
+    for (let k = 0; k < 3; k++) { const q = P(rr(-hx, hx), hz + .1); box(q[0], 4.4, q[1], yaw, .07, podium - 4.4, .07, 11, [.35, .35, .36]); }
+  }
+
+  for (const side of [-1, 1]) for (let s = 4; s < L - 6;) {
+    let done = 0;
+    for (const w of [rr(18, 30), rr(12, 18), 10]) {
+      const d = rr(15, 26), q = spot(s + w / 2, side * (HALF + WALK + .7 + d / 2)), yaw = Math.atan2(-side * q.rx, -side * q.rz);
+      if (!clear(q.x, q.z, yaw, w / 2, d / 2, HALF + WALK - .4) || !free(q.x, q.z, yaw, w / 2, d / 2)) continue;
+      building(q.x, q.z, yaw, w, d, rnd() < city.tall ? rr(...city.high) : rr(...city.low), true); done = w; break;
+    }
+    s += done ? done + (rnd() < .14 ? rr(5, 9) : .4) : 5;
+  }
+  // blocks behind the street fronts, then the far skyline
+  for (const [pitch, lo, hi, a, b] of [[36, 26, 32, 45, 190], [18, 12, 15, 14, 40]]) for (let x = BOUNDS.x0 + 20; x < BOUNDS.x1 - 20; x += pitch) for (let z = BOUNDS.z0 + 20; z < BOUNDS.z1 - 20; z += pitch) {
+    const w = rr(lo, hi), d = rr(lo, hi); if (clear(x, z, 0, w / 2, d / 2, HALF + WALK + 3) && free(x, z, 0, w / 2, d / 2)) building(x, z, 0, w, d, rr(a, b), false);
+  }
+  for (let i = 0; i < 420; i++) { const a = rnd() * 6.2832, r = rr(640, 1700), x = 300 + Math.cos(a) * r, z = 105 + Math.sin(a) * r, w = rr(26, 60); if (x > BOUNDS.x0 - 20 && x < BOUNDS.x1 + 20 && z > BOUNDS.z0 - 20 && z < BOUNDS.z1 + 20) continue;
+    const h = rr(60, 170) + (rnd() < .18 ? rr(80, 240) : 0); box(x, 0, z, rnd() * 3, w / 2, h, w / 2, pick([0, 1, 1, 4]), pick(NEON)); box(x, h, z, 0, w * .2, rr(4, 24), w * .2, 11); }
+
+  // ---------- street lamps ----------
+  for (let s = 12, k = 0; s < L - 10; s += 27, k++) {
+    if (inTunnel(s)) continue;
+    const e = k % 2 ? 1 : -1, b = spot(s, e * 10.5), t = spot(s, e * 9.9, 8.6), h = spot(s, e * 6.2, 9.1), cool = Math.sin(s * .0043) > city.cool, col = cool ? [.78, .9, 1] : [1, .69, .40];
+    tube([b.x, 0, b.z], [b.x, 7.4, b.z], .13, .08, [4, 0], [.3, .3, .32]); tube([b.x, 7.4, b.z], [t.x, 8.6, t.z], .08, .07, [4, 0], [.3, .3, .32]); tube([t.x, 8.6, t.z], [h.x, 9.1, h.z], .07, .05, [4, 0], [.3, .3, .32]);
+    box(h.x, 9.02, h.z, b.yaw, .55, .1, .2, 11, [.2, .2, .22]); box(h.x, 8.985, h.z, b.yaw, .46, .035, .15, 20, col.map(v => v * 26));
+    light(h.x, 8.8, h.z, col, 135, 34, [0, -1, 0]);
+  }
+
+  // ---------- elevated expressway ----------
+  if (VIADUCT[1]) {
+    const [a, b] = VIADUCT, conc = [.5, .5, .52];
+    sweep([[-13.4, 9.4], [-13.4, 11.2], [13.4, 11.2], [13.4, 9.4], [9, 8.7], [-9, 8.7], [-13.4, 9.4]], a, b, [3, 0], conc, 4);
+    sweep([[-13.45, 9.9], [-13.45, 10.02]], a, b, [4, 7], [.2, .75, 1]); sweep([[13.45, 10.02], [13.45, 9.9]], a, b, [4, 7], [.2, .75, 1]);
+    for (let s = a + 6, k = 0; s < b; s += 9, k++) {
+      if (k % 2 === 0) for (const e of [-1, 1]) { const p = spot(s, e * 11.4); box(p.x, 0, p.z, p.yaw, .55, 9.2, .8, 10, [.6, .6, .62]); }
+      for (const e of [-1, 1]) { const p = spot(s, e * 5.5), c = k % 7 === 3 ? [1, .3, .25] : [.72, 1, .9]; box(p.x, 8.58, p.z, p.yaw, .09, .08, 1.5, 20, c.map(v => v * 14)); light(p.x, 8.3, p.z, c, 60, 24, [0, -1, 0]); }
+    }
+  }
+
+  // ---------- skybridges, gantries, chevrons, cables, lanterns ----------
+  const bridges = first ? [150, 420, 905, 1105, 1690, 1930, 2210, 2520] : [], signsAt = first ? [300, 560, 1020, 1760, 2380] : [];
+  if (!first) for (let s = 140, k = 0; s < L - 90; s += rr(95, 170), k++) if (s < VIADUCT[0] - 12 || s > VIADUCT[1] + 12) (k % 2 ? signsAt : bridges).push(s);
+  for (const s of bridges) { const p = spot(s, 0); box(p.x, 10, p.z, p.yaw, HALF + WALK + 1.5, 4.2, 2.1, 1, pick(NEON)); box(p.x, 9.7, p.z, p.yaw, HALF + WALK + 1.5, .3, 2.3, 11, [.35, .35, .37]);
+    for (let l = -12; l <= 12; l += 4) { const q = spot(s, l); box(q.x, 9.64, q.z, p.yaw, .8, .05, .08, 20, [9, 7.4, 5]); light(q.x, 9.3, q.z, [1, .82, .55], 24, 20, [0, -1, 0]); } }
+  for (const [s, id] of [[0, 0], ...signsAt.map((s, i) => [s, 1 + i % 5])]) {
+    const p = spot(s, 0), start = s === 0, y = start ? 6.4 : 6.9;
+    for (const e of [-1, 1]) { const q = spot(s, e * 10.6); tube([q.x, 0, q.z], [q.x, y + 1.6, q.z], .17, .17, [4, 0], [.32, .32, .34]); }
+    for (const dy of [-.2, 1.5]) { const u = spot(s, -10.6), v = spot(s, 10.6); tube([u.x, y + dy, u.z], [v.x, y + dy, v.z], .09, .09, [4, 0], [.32, .32, .34]); }
+    if (start) sign(p.x, y + .65, p.z, p.yaw + Math.PI, 17, 1.7, .3, 0, cell(BOARDS, 0), [1, 1, 1]); else for (const e of [-1, 1]) { const q = spot(s, e * 4.4); sign(q.x, y + .65, q.z, p.yaw + Math.PI, 6.6, 6.6 * 96 / 512 * 1.35, .18, 0, cell(BOARDS, id), [.7, .7, .7]); }
+    for (const e of [-1, 0, 1]) { const q = spot(s - 1.5, e * 5); light(q.x, y, q.z, [.9, .95, 1], start ? 60 : 22, 22, [-p.tx, -.3, -p.tz]); }
+  }
+  for (let s = 0; s < L; s += 5) { const k = at(s).k; if (Math.abs(k) < .011) continue; const e = -Math.sign(k), q = spot(s, e * 10.02), side = Math.atan2(-e * q.rx - q.tx * .9, -e * q.rz - q.tz * .9);
+    sign(q.x, 1.5, q.z, side, 2.6, .8, .1, 2, [0, 0, 1, 1], [1, .5, .1], k > 0 ? 1 : 0); light(q.x - e * q.rx, 1.4, q.z - e * q.rz, [1, .5, .12], 5, 11, [-e * q.rx, 0, -e * q.rz]); }
+  for (let i = 0; i < city.flags; i++) {
+    const s = rr(0, L); if (inTunnel(s)) continue; const y0 = rr(8.5, 15), y1 = y0 + rr(-2, 2), a = spot(s, -14.6, y0), b = spot(s + rr(-7, 7), 14.6, y1), sag = rr(.5, 1.6), red = i % 5 === 0; let prev = [a.x, a.y, a.z];
+    for (let k = 1; k <= 12; k++) { const t = k / 12, p = [a.x + (b.x - a.x) * t, y0 + (y1 - y0) * t - sag * 4 * t * (1 - t), a.z + (b.z - a.z) * t]; tube(prev, p, .022, .022, [4, 0], [.1, .1, .1], 3); prev = p;
+      if (red && k < 12) { box(p[0], p[1] - .62, p[2], s, .2, .5, .2, 20, [5.2, 1.05, .32]); if (k % 3 === 0) light(p[0], p[1] - .9, p[2], [1, .3, .12], 9, 16); } }
+  }
+
+  // the garage shot: a straight stretch of street with nothing overhead
+  let garage = first && map.garage; for (let s = L * .3; !garage && s < L; s += 4) if (!inTunnel(s) && !inTunnel(s + 30) && [-20, 0, 20, 40].every(d => Math.abs(at(s + d).k) < .003) && bridges.every(b => Math.abs(b - s) > 26)) garage = s;
+  const attr = a => new Float32Array(a);
+  return { garage: garage || 80, boxes: attr(boxes), signs: attr(signs), lights, roads: attr(roads), mesh: { pos: attr(mesh.pos), nor: attr(mesh.nor), uv: attr(mesh.uv), mat: attr(mesh.mat), col: attr(mesh.col), idx: new Uint32Array(mesh.idx) } };
+}
+
+// ---------- light bake: a 3D grid of coloured light with its main direction, plus a fine map for the ground ----------
+export const VOL = { cell: 4, step: 3.5, nx: 225, ny: 16, nz: 258 };
+export const MAP = { nx: BOUNDS.x1 - BOUNDS.x0, nz: BOUNDS.z1 - BOUNDS.z0 };
+/** Adds up a share of the lights. Runs in workers from its own source text, so it may only use its argument. */
+async function bakeShare({ lights, height, BOUNDS, VOL, MAP, G, GX, GZ, progress }) {
+  const tallAt = (x, z) => { const i = Math.floor((x - BOUNDS.x0) / G), j = Math.floor((z - BOUNDS.z0) / G); return i < 0 || j < 0 || i >= GX || j >= GZ ? 0 : height[j * GX + i]; };
+  const { cell: C, step: S, nx, ny, nz } = VOL, n = nx * ny * nz, col = new Float32Array(n * 3), dir = new Float32Array(n * 3), map = new Float32Array(MAP.nx * MAP.nz * 3);
+  const blocked = (l, x, y, z, d) => { const k = Math.floor((d - 4) / 2.5); for (let i = 0; i < k; i++) { const t = (2.2 + i * 2.5) / d; if (tallAt(l.x + (x - l.x) * t, l.z + (z - l.z) * t) > l.y + (y - l.y) * t) return true; } return false; };
+  const fall = (l, dx, dy, dz, d2) => { const d = Math.sqrt(d2), q = d2 / (l.range * l.range), w = 1 - q * q, a = w * w / (d2 + 1.5), k = l.n[0] || l.n[1] || l.n[2] ? Math.max(0, .22 + .78 * (l.n[0] * dx + l.n[1] * dy + l.n[2] * dz) / (d + .01)) : .6; return a * k; };
+  for (let q = 0; q < lights.length; q++) {
+    const l = lights[q], R = l.range, R2 = R * R;
+    const i0 = Math.max(0, Math.ceil((l.x - R - BOUNDS.x0) / C - .5)), i1 = Math.min(nx - 1, Math.floor((l.x + R - BOUNDS.x0) / C - .5)), k0 = Math.max(0, Math.ceil((l.z - R - BOUNDS.z0) / C - .5)), k1 = Math.min(nz - 1, Math.floor((l.z + R - BOUNDS.z0) / C - .5)), j0 = Math.max(0, Math.ceil((l.y - R) / S - .5)), j1 = Math.min(ny - 1, Math.floor((l.y + R) / S - .5));
+    for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
+      const x = BOUNDS.x0 + (i + .5) * C, z = BOUNDS.z0 + (k + .5) * C, h = tallAt(x, z);
+      for (let j = j0; j <= j1; j++) {
+        const y = (j + .5) * S; if (h > y) continue; const dx = x - l.x, dy = y - l.y, dz = z - l.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 >= R2) continue;
+        const e = fall(l, dx, dy, dz, d2), d = Math.sqrt(d2); if (d > 6 && blocked(l, x, y, z, d)) continue;
+        const o = ((k * ny + j) * nx + i) * 3, lum = e * (l.r * .3 + l.g * .5 + l.b * .2) / (d + .01);
+        col[o] += e * l.r; col[o + 1] += e * l.g; col[o + 2] += e * l.b; dir[o] -= dx * lum; dir[o + 1] -= dy * lum; dir[o + 2] -= dz * lum;
+      }
+    }
+    const a0 = Math.max(0, Math.ceil(l.x - R - BOUNDS.x0)), a1 = Math.min(MAP.nx - 1, Math.floor(l.x + R - BOUNDS.x0)), b0 = Math.max(0, Math.ceil(l.z - R - BOUNDS.z0)), b1 = Math.min(MAP.nz - 1, Math.floor(l.z + R - BOUNDS.z0));
+    for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) {
+      const x = BOUNDS.x0 + a + .5, z = BOUNDS.z0 + b + .5, dx = x - l.x, dy = -l.y, dz = z - l.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 >= R2) continue;
+      const d = Math.sqrt(d2), e = fall(l, dx, dy, dz, d2) * l.y / (d + .01); if (e * (l.r + l.g + l.b) < .0015 || (d > 9 && blocked(l, x, 0, z, d))) continue;
+      const o = (b * MAP.nx + a) * 3; map[o] += e * l.r; map[o + 1] += e * l.g; map[o + 2] += e * l.b;
+    }
+    if (q % 100 === 99) await progress(100);
+  }
+  return { col, dir, map };
+}
+const inWorker = (job, progress) => new Promise((ok, no) => {
+  const url = URL.createObjectURL(new Blob([`const f = ${bakeShare};onmessage = async e => { const r = await f({ ...e.data, progress: n => postMessage(n) }); postMessage(r, [r.col.buffer, r.dir.buffer, r.map.buffer]); };`], { type: 'text/javascript' })), w = new Worker(url), end = f => v => { w.terminate(); URL.revokeObjectURL(url); f(v); };
+  w.onmessage = e => typeof e.data === 'number' ? progress(e.data) : end(ok)(e.data); w.onerror = end(no); w.postMessage(job);
+});
+export async function bakeLight(lights, progress = () => {}) {
+  const { nx, ny, nz } = VOL, job = { height, BOUNDS, VOL, MAP, G, GX, GZ }, cores = Math.min(6, Math.max(1, (globalThis.navigator?.hardwareConcurrency ?? 2) - 2)); let done = 0; const tick = n => progress((done += n) / lights.length);
+  let parts; try { parts = await Promise.all(Array.from({ length: cores }, (_, c) => inWorker({ ...job, lights: lights.filter((_, i) => i % cores === c) }, tick))); }
+  catch { done = 0; parts = [await bakeShare({ ...job, lights, progress: n => { tick(n); return new Promise(r => setTimeout(r)); } })]; }     // no workers here: same sums on this thread
+  const { col, dir, map } = parts[0]; for (const p of parts.slice(1)) for (const k of ['col', 'dir', 'map']) { const a = parts[0][k], b = p[k]; for (let i = 0; i < a.length; i++) a[i] += b[i]; }
+  // spread light into cells buried in walls so filtering at facades does not pull in black
+  for (let pass = 0; pass < 2; pass++) { const src = col.slice(), sd = dir.slice();
+    for (let k = 1; k < nz - 1; k++) for (let j = 0; j < ny; j++) for (let i = 1; i < nx - 1; i++) { const o = ((k * ny + j) * nx + i) * 3; if (src[o] + src[o + 1] + src[o + 2] > 0) continue; let c = 0;
+      for (const w of [3, -3, nx * ny * 3, -nx * ny * 3]) { const p = o + w; if (src[p] + src[p + 1] + src[p + 2] > 0) { c++; for (let u = 0; u < 3; u++) { col[o + u] += src[p + u]; dir[o + u] += sd[p + u]; } } }
+      if (c) for (let u = 0; u < 3; u++) { col[o + u] /= c; dir[o + u] /= c; } } }
+  return { col, dir, map };
+}
