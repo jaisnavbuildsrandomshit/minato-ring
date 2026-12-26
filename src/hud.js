@@ -414,7 +414,7 @@ export class Hud {
   #loadArt() {
     const m = this.loadMap, o = outline(m.corners), [x, y] = o.start.split(' ');
     this.k.loadName.textContent = this.booting ? 'Minato Ring' : m.name;
-    this.k.loadTrack.innerHTML = `<svg viewBox="${o.box}" aria-hidden="true"><path class="bed" d="${o.d}"/><path class="run" data-k="run" pathLength="1" d="${o.d}"/><rect x="${x - 34}" y="${y - 34}" width="68" height="68"/></svg>`;
+    this.k.loadTrack.innerHTML = `<svg viewBox="${o.box}" aria-hidden="true"><path class="rim" d="${o.d}"/><path class="bed" d="${o.d}"/><path class="run" data-k="run" pathLength="1" d="${o.d}"/><rect x="${x - 34}" y="${y - 34}" width="68" height="68"/></svg>`;
     this.k.run = this.k.loadTrack.querySelector('.run'); delete this.cache.load;
   }
 

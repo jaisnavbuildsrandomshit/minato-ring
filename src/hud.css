@@ -101,7 +101,7 @@
 .hud .corner button { font-size: 1em; min-height: 0; padding: .55em .8em; --d: 4px; margin-bottom: 4px; }
 
 /* maps */
-.hud .maps { background: rgba(18, 12, 36, .93); padding: var(--t) var(--r) var(--b) var(--l); display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 2fr) minmax(0, 3fr); gap: 1em 1.4em; }
+.hud .maps { background: rgba(18, 12, 36, .86); padding: var(--t) var(--r) var(--b) var(--l); display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 2fr) minmax(0, 3fr); gap: 1em 1.4em; }
 .hud .maps header { grid-column: 1 / -1; display: flex; align-items: center; gap: 1em; }
 .hud .maps h2 { margin-right: auto; font-size: 2.3em; line-height: 1; }
 .hud .way { width: 15em; }
@@ -180,6 +180,7 @@
 .hud .loading { z-index: 6; }
 .hud .track { position: absolute; left: 8%; right: 8%; top: 8%; bottom: 30%; }
 .hud .track svg { width: 100%; height: 100%; overflow: visible; fill: none; stroke-linejoin: round; }
+.hud .track .rim { stroke: var(--raised); stroke-width: 124; }
 .hud .track .bed { stroke: #06030f; stroke-width: 96; }
 .hud .track .run { stroke: var(--glow); stroke-width: 52; stroke-dasharray: 1 1; stroke-dashoffset: 1; transition: stroke-dashoffset .25s linear; }
 .hud .track rect { fill: var(--ink); }
