@@ -23,7 +23,7 @@ test('circuits: distinct, inside the city, streets apart, straight grid', () => 
 test('road width: HALF on the grid, wider in the tightest bend, no kinks, and a car can stand at the new edge', () => {
   for (const [m, rev] of routes) {
     setTrack(m, rev); const { N, ds, K, W } = track, n = `${m.name}${rev ? ' reversed' : ''}`;
-    for (let s = m.id === 'canal' ? -16 : -56; s <= 0; s += 2) assert.ok(at(s).half < HALF + .25, `${n}: grid ${at(s).half.toFixed(1)} m wide at ${s}`);      // Canal Weave's grid straight is too short: its back rows stand where the last bend is still easing out
+    for (let s = m.id === 'canal' ? -20 : -56; s <= 0; s += 2) assert.ok(at(s).half < HALF + .25, `${n}: grid ${at(s).half.toFixed(1)} m wide at ${s}`);      // Canal Weave's grid straight is too short: its back rows stand where the last bend is still easing out
     let tight = 0; for (let i = 0; i < N; i++) { if (Math.abs(K[i]) > Math.abs(K[tight])) tight = i; assert.ok(Math.abs(W[(i + 1) % N] - W[i]) / ds < .3, `${n}: kink at ${i}`); }
     assert.ok(W[tight] > HALF + 1.5, `${n}: ${W[tight]} in the tightest bend`);
     for (const side of [-1, 1]) {
