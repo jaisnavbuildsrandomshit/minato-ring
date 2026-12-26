@@ -9,7 +9,7 @@ import { SKY } from './props.js';
 import { upsideDown } from './vox.js';
 
 export const QUALITY = {
-  Ultra: { dpr: 2, msaa: 4, steps: 18, fog: .5, mirror: 1, cube: 256, faces: 2, shadow: 2048, sun: 4096, rain: 9000, min: .7 },
+  Ultra: { dpr: 2, msaa: 4, steps: 14, fog: .5, mirror: 1, cube: 256, faces: 2, shadow: 2048, sun: 4096, rain: 9000, min: .7 },
   High: { dpr: 1.5, msaa: 4, steps: 12, fog: .36, mirror: .75, cube: 128, faces: 1, shadow: 1024, sun: 4096, rain: 6000, min: .72 },
   Medium: { dpr: 1.25, msaa: 2, steps: 7, fog: .3, mirror: .6, cube: 128, faces: 1, shadow: 1024, sun: 2048, rain: 3500, lazy: 1, min: .64 },
 };
