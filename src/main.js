@@ -172,15 +172,16 @@ function effects(dt) {
 }
 
 // ---------- camera ----------
-const eye = new THREE.Vector3(), look = new THREE.Vector3(), want = new THREE.Vector3(), aim = new THREE.Vector3(); let camYaw = 0, camReady = false, lean = 0;
+const eye = new THREE.Vector3(), look = new THREE.Vector3(), want = new THREE.Vector3(), aim = new THREE.Vector3(); let camYaw = 0, camReady = false, lean = 0, aside = 0;
 // the garage camera follows the open screen: [angle from the nose, sway, distance, height, look height, look forward]
 const VIEWS = { menu: [.62, .5, 1, 1.5, .62, 0], upgrades: [1.05, .06, .66, .8, .5, 1.1], online: [.22, .1, .95, .8, .6, 0], maps: [.7, .25, 1.5, 11, .3, 0] }, rig = [...VIEWS.menu];
 function camera(dt) {
   if (mode === 'busy' && race) return;      // hold still while the wall closes over the race
   const b = hero.body, v = Math.abs(b.speed), v01 = clamp(v / 85, 0, 1);
   if (mode === 'menu' || mode === 'busy') { orbit += dt * (calm ? 0 : .055); (calm ? VIEWS.menu : VIEWS[hud.current] ?? VIEWS.menu).forEach((v, i) => rig[i] += (v - rig[i]) * ease(dt, 6)); const [turned, sway, near, high, low, ahead] = rig, a = turned + Math.sin(orbit) * sway, asp = innerWidth / innerHeight, wide = asp > 1.15, d = 6.2 * near * Math.max(1, (wide ? 1.75 : 1.05) / asp); eye.set(b.x + Math.sin(b.yaw + a) * d, high + .3 * Math.sin(orbit * .7), b.z + Math.cos(b.yaw + a) * d); look.set(b.x + Math.sin(b.yaw) * ahead, low, b.z + Math.cos(b.yaw) * ahead); cam.position.copy(eye); cam.up.set(0, 1, 0); cam.lookAt(look); cam.fov = 44; cam.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth * .16 : 0, wide ? 0 : innerHeight * .2, innerWidth, innerHeight); return; }
-  if (cam.view?.enabled) cam.clearViewOffset();
-  if (mode === 'finish') { orbit += dt * .22; eye.set(b.x + Math.sin(b.yaw + 2.6 + orbit) * 8, 2, b.z + Math.cos(b.yaw + 2.6 + orbit) * 8); cam.position.lerp(eye, ease(dt, 2.5)); look.lerp(want.set(b.x, .8, b.z), ease(dt, 8)); cam.up.set(0, 1, 0); cam.lookAt(look); cam.fov += (50 - cam.fov) * ease(dt, 2); cam.updateProjectionMatrix(); return; }
+  if (mode !== 'finish') { aside = 0; if (cam.view?.enabled) cam.clearViewOffset(); }
+  if (mode === 'finish') { orbit += dt * .22; aside += ((innerWidth > innerHeight ? .18 : 0) - aside) * ease(dt, 2.5); cam.setViewOffset(innerWidth, innerHeight, -innerWidth * aside, 0, innerWidth, innerHeight);      // beside the results, not behind them
+    cam.position.x += b.vx * dt; cam.position.z += b.vz * dt; look.x += b.vx * dt; look.z += b.vz * dt; eye.set(b.x + Math.sin(b.yaw + 2.6 + orbit) * 8, 2, b.z + Math.cos(b.yaw + 2.6 + orbit) * 8); cam.position.lerp(eye, ease(dt, 2.5)); look.lerp(want.set(b.x, .8, b.z), ease(dt, 8)); cam.up.set(0, 1, 0); cam.lookAt(look); cam.fov += (50 - cam.fov) * ease(dt, 2); cam.updateProjectionMatrix(); return; }
   const travel = v > 3 && b.speed > 0 ? Math.atan2(b.vx, b.vz) : b.yaw; let slip = travel - b.yaw; slip = Math.atan2(Math.sin(slip), Math.cos(slip)); const target = b.yaw + clamp(slip, -.8, .8) * .72;      // in a slide the camera looks where the car is going, not where it points
    let d = target - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw = camReady ? camYaw + d * ease(dt, 6.4) : b.yaw;
   const s = Math.sin(camYaw), c = Math.cos(camYaw), far = [5.7, 8.4][view] ?? 0, up = [2.02, 3.1][view] ?? 0, burn = Math.min(1, b.nitroT * 2.5), amp = calm ? 0 : shake * .16 + v01 * v01 * .014 + burn * .012, j = k => (Math.sin(time * 41 + k * 9) + Math.sin(time * 67.3 + k * 5)) * .5 * amp;
