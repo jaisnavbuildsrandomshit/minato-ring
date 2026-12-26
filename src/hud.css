@@ -144,7 +144,7 @@
 .hud .sheet > * { flex: none; }
 .hud .sheet h2 { font-size: clamp(28px, 9vmin, 108px); line-height: 1; margin-bottom: .2em; }
 .hud .sheet > button { text-align: left; }
-.hud .sheet > button { min-height: 2.9em; }
+.hud .sheet > button { min-height: max(44px, 2.9em); }
 .hud .sheet > button.primary { font-size: 1.4em; min-height: 2.8em; }
 .hud .sheet .hint { color: var(--dim); }
 .hud .money { font: 600 1.5em/1.2 var(--wide); }
@@ -172,7 +172,7 @@
 .hud.net .net-only { display: block; color: var(--dim); }
 .hud .paused .seg { margin-top: .3em; }
 .hud .paused .keys { margin-top: .2em; gap: .15em 1em; line-height: 1.2; }
-.hud .paused .sheet > button { min-height: 2.6em; }
+.hud .paused .sheet > button { min-height: max(44px, 2.6em); }
 .hud .keys { display: grid; grid-template-columns: auto 1fr; gap: .3em 1em; margin-top: .6em; }
 .hud .keys dt { color: var(--dim); }
 .hud.touch .keys { display: none; }
@@ -326,7 +326,10 @@
 .hud .pausebtn i { width: 5px; height: 16px; background: var(--ink); }
 /* short touch screens: keep the dash off the car, between the lap times and the pedals */
 @media (max-height: 560px) and (orientation: landscape) {
-  .hud.touch .dash { left: auto; right: var(--r); margin: 0; bottom: auto; top: calc(var(--t) + 6.6em); width: 172px; }
+  .hud.touch .dash { left: auto; right: var(--r); margin: 0; bottom: auto; top: calc(var(--t) + 8.2em); width: 172px; }
+  .hud.touch .brake { margin-bottom: 3px; }
+  .hud.touch .brake i { width: 22px; height: 20px; }
+  .hud.touch .brake b { line-height: 20px; }
   .hud.touch .revs { height: 18px; }
   .hud.touch .readout { margin: .15em 0 .2em; }
   .hud.touch .speed { font-size: 40px; }
@@ -373,7 +376,10 @@
   .hud .sheet h2 { font-size: 30px; }
   .hud .paused::before, .hud .finish::before { width: 100%; border: 0; }
   .hud .paused::before { background: rgba(18, 12, 36, .8); }
-  .hud.touch .dash { left: auto; right: var(--r); margin: 0; bottom: auto; top: calc(var(--t) + 6.8em); width: 180px; }
+  .hud.touch .dash { left: auto; right: var(--r); margin: 0; bottom: auto; top: calc(var(--t) + 9em); width: 180px; }
+  .hud .upgrades .sheet, .hud .online .sheet { font-size: 1em; }
+  .hud .upgrades li { padding-block: .6em .45em; grid-template-columns: 1fr auto 4em; gap: .5em; }
+  .hud.touch .pop { top: 38%; }
   .hud .pausebtn { left: auto; right: var(--r); top: auto; bottom: calc(var(--b) + 250px); translate: 0 0; }
   .hud.touch .wrong { top: 36%; }
   .hud .pop, .hud .wrong { font-size: 1.3em; }
