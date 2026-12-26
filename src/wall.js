@@ -37,7 +37,7 @@ export class Wall {
     o.s = s; this.g.clearRect(o.x * this.S, o.y * this.S, this.S, this.S); this.#block(o, s, drop);
   }
   #solid() { this.g.clearRect(0, 0, this.c.width, this.c.height); for (const o of this.cells) { o.s = 1; this.#block(o, 1); } }
-  #clear() { this.g.clearRect(0, 0, this.c.width, this.c.height); for (const o of this.cells) o.s = 0; this.c.hidden = true; this.c.style.opacity = ''; }
+  #clear() { this.g.clearRect(0, 0, this.c.width, this.c.height); for (const o of this.cells) o.s = 0; this.c.hidden = true; this.anim?.cancel(); }
 
   /** Runs draw(ms) each frame and ends by the clock, so a hidden page or stalled frames cannot leave it stuck. */
   #run(ms, draw, end) {
@@ -62,11 +62,11 @@ export class Wall {
   #begin(kind, colours) { this.kind = kind; Object.assign(this, colours); this.c.hidden = false; }
 
   /** Closed at once, for the first screen. */
-  shut(kind = 'back', colours) { if (this.state === 'closed' || this.state === 'covering') return; this.#end(); this.#begin(kind, colours); this.state = 'closed'; this.c.style.opacity = ''; this.#solid(); }
+  shut(kind = 'back', colours) { if (this.state === 'closed' || this.state === 'covering') return; this.#end(); this.#begin(kind, colours); this.state = 'closed'; this.anim?.cancel(); this.#solid(); }
   cover(kind = 'back', colours) {
     if (this.state === 'closed') return Promise.resolve();
     this.#begin(kind, colours); this.state = 'covering';
-    const end = () => { this.state = 'closed'; this.c.style.transition = ''; this.#solid(); };
+    const end = () => { this.state = 'closed'; this.anim?.cancel(); this.#solid(); };
     if (this.env.calm) { this.#solid(); this.#fade(0, 1); return this.#run(FADE, null, end); }
     for (const o of this.cells) { o.base = o.s; o.s = -1; }
     return this.#run(COVER, t => { for (const o of this.cells) this.#put(o, Math.max(o.base, back((t - o.front * (COVER - 180) - o.late) / 140))); }, end);
@@ -79,7 +79,7 @@ export class Wall {
     for (const o of this.cells) o.base = o.s;
     return this.#run(OPEN, t => { for (const o of this.cells) { const p = clamp((t - o.front * (OPEN - 220) - o.late) / 180), s = Math.min(o.base, 1 - p * p); this.#put(o, s, (1 - s) / 2); } }, end);
   }
-  #fade(from, to) { const s = this.c.style; s.transition = 'none'; s.opacity = from; void this.c.offsetWidth; s.transition = `opacity ${FADE}ms linear`; s.opacity = to; }
+  #fade(from, to) { this.anim = this.c.animate?.([{ opacity: from }, { opacity: to }], { duration: FADE, fill: 'forwards' }); }   // not a CSS transition: reduced motion turns those off
 
   /** A chequered band crosses the view; with colours for confetti it rains blocks too. Nothing waits for it. */
   finish(confetti) {

@@ -173,8 +173,8 @@
 .hud td { padding: .24em .7em; background: var(--night2); }
 .hud td:first-child { width: 2.6em; color: var(--dim); }
 .hud td:last-child { text-align: right; font-weight: 600; }
-.hud tr.me td { background: var(--paint); color: var(--on); font-weight: 600; }
-.hud tr.me td:first-child { box-shadow: inset 6px 0 0 var(--glow); }
+.hud tr.me td { background: var(--paint); color: var(--on); font-weight: 600; box-shadow: inset 0 2px 0 var(--glow), inset 0 -2px 0 var(--glow); }
+.hud tr.me td:first-child { box-shadow: inset 6px 0 0 var(--glow), inset 0 2px 0 var(--glow), inset 0 -2px 0 var(--glow); }
 .hud .finish .row button { flex: 1; min-height: 52px; }
 
 /* loading, on the closed wall */

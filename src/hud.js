@@ -549,7 +549,7 @@ export class Hud {
   /** A finished drift shrinks and flies up to the lap times. */
   #bank() {
     const b = this.k.bank; if (this.calm) return;
-    b.textContent = this.k.drift.textContent; b.hidden = false;
+    b.textContent = this.k.drift.textContent; b.className = this.k.drift.className + ' bank'; b.hidden = false;
     move(b, [{ transform: 'none', opacity: 1 }, { transform: 'scale(1.15)', opacity: 1, offset: .2 }, { transform: `translate(${innerWidth * .4}px, ${-innerHeight * .62}px) scale(.35)`, opacity: .2 }], 600, { easing: 'cubic-bezier(.6, 0, .9, .6)', fill: 'forwards' });
     clearTimeout(this.bankTimer); this.bankTimer = setTimeout(() => { b.hidden = true; }, 600);
   }
