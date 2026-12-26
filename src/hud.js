@@ -379,7 +379,7 @@ export class Hud {
 
   screen(name) {
     if (this.current === name && !this.covered) return;
-    const from = this.current; this.current = name; this.covered = false;
+    const from = this.current, fresh = from !== 'paused' || this.covered; this.current = name; this.covered = false;   // a restart from pause is a new race too
     this.el.dataset.at = name;
     for (const s of this.el.querySelectorAll('.scr')) {
       // Pausing keeps the instruments on screen behind the sheet, inert.
@@ -396,7 +396,7 @@ export class Hud {
     const focus = { menu: 'input[name=car]:checked', paused: '[data-act=resume]', finish: '[data-act=restart]', maps: 'input[name=map]:checked', upgrades: '[data-act=back]', online: this.k.lobby.hidden ? 'input[name=nick]' : '[data-act=startRoom]' }[name];
     if (focus) this.el.querySelector(`.${name} ${focus}`).focus({ preventScroll: true });
     if (name !== 'race' && name !== 'paused') { clearTimeout(this.countTimer); this.k.count.hidden = true; this.k.wrong.hidden = true; this.cache.wrong = false; this.el.classList.remove('counting'); }
-    if (name === 'race' && from !== 'paused') this.#newRace();
+    if (name === 'race' && fresh) this.#newRace();
     if (name === 'maps') { this.#preview(); this.el.querySelector('.maps input[name=map]:checked')?.parentNode.scrollIntoView({ block: 'nearest' }); }
     if (name !== 'loading' && name !== 'race') this.#build(this.el.querySelector(`.scr.${name}`), name === 'paused');
   }
