@@ -178,7 +178,7 @@ export function buildWorld(map, reverse = false) {
     }
     for (let s = 0; s < L; s += 2) { const k = at(s).k; if (Math.abs(k) < .005) continue; const red = Math.floor(s / 2) % 2 ? [.88, .07, .09] : [.93, .93, .93];      // kerbs on both edges of a bend, tyres behind its outer wall
       for (const e of [-1, 1]) { const q = spot(s, e * 8.75); box(q.x, 0, q.z, q.yaw, .55, .035, 1.03 + Math.abs(k) * q.half, 10, red); }
-      if (Math.abs(k) > .011) { const q = spot(s, -Math.sign(k) * 10.75); for (let j = 0; j < 3; j++) box(q.x, .14 + j * .5, q.z, q.yaw, .5, .46, .92, 10, j === 1 ? red : [.035, .035, .04]); } }
+      if (Math.abs(k) > .0078) { const q = spot(s, -Math.sign(k) * 10.75); for (let j = 0; j < 3; j++) box(q.x, .14 + j * .5, q.z, q.yaw, .5, .46, .92, 10, j === 1 ? red : [.035, .035, .04]); } }
     for (let s = 70; s < L - 60; s += 13) for (const e of [-1, 1]) { const q = spot(s, e * 11.4); if (!straight(s, 8) || rnd() < .3 || distToTrack(q.x, q.z) < 11) continue; box(q.x, 0, q.z, face(s, e), 5.1, 1.25, .1, 11, [.3, .3, .32]); sign(q.x - e * q.rx * .1, 2.02, q.z - e * q.rz * .1, face(s, e), 9.8, 1.7, .2, 0, cell(FASCIAS), pick(NEON)); light(q.x - e * q.rx * 1.5, 2, q.z - e * q.rz * 1.5, pick(NEON), 14, 16, [-e * q.rx, 0, -e * q.rz]); }
     for (let i = 0; i < 3600; i++) { const x = rr(BOUNDS.x0, Math.min(BOUNDS.x1, sea - 30)), z = rr(BOUNDS.z0, BOUNDS.z1), w = Math.sin(x * .021 + seed % 7) + Math.sin(z * .026 + x * .011) + Math.sin(z * .06 - x * .043) * .6; if (w < (i % 9 ? .8 : -.6) || distToTrack(x, z) < 17.5 || !free(x, z, 0, 2, 2)) continue;
       if (city.rocks && i % 5) { if (i % 3) continue; const a = rnd() * 3, c = city.hill.map(v => v * rr(.7, 1)), k = rr(.6, 2.6); if (i % 2) { box(x, 0, z, a, k, k * 1.1, k * .8, 10, c); box(x + k * .4, k * 1.1, z, a + .4, k * .6, k * .6, k * .5, 10, c); } else { const g = [.16, .36, .17], h = 2 + k; box(x, 0, z, a, .32, h, .32, 10, g); for (const e of [-1, 1]) { const u = Math.cos(a) * e, v = -Math.sin(a) * e, y = h * (.4 + .12 * e); box(x + u * .75, y, z + v * .75, a, .5, .5, .26, 10, g); box(x + u * 1.1, y + .5, z + v * 1.1, a, .26, 1.1, .26, 10, g); } } continue; }
@@ -236,7 +236,7 @@ export function buildWorld(map, reverse = false) {
     if (start) sign(p.x, y + .65, p.z, p.yaw + Math.PI, 17, 1.7, .3, 0, cell(BOARDS, 0), [1, 1, 1]); else for (const e of [-1, 1]) { const q = spot(s, e * 4.4); sign(q.x, y + .65, q.z, p.yaw + Math.PI, 6.6, 6.6 * 96 / 512 * 1.35, .18, 0, cell(BOARDS, id), [.7, .7, .7]); }
     for (const e of [-1, 0, 1]) { const q = spot(s - 1.5, e * 5); light(q.x, y, q.z, [.9, .95, 1], start ? 60 : 22, 22, [-p.tx, -.3, -p.tz]); }
   }
-  for (let s = 0; s < L; s += 5) { const k = at(s).k; if (Math.abs(k) < .011) continue; const e = -Math.sign(k), q = spot(s, e * 10.02), side = Math.atan2(-e * q.rx - q.tx * .9, -e * q.rz - q.tz * .9);
+  for (let s = 0; s < L; s += 5) { const k = at(s).k; if (Math.abs(k) < .0078) continue; const e = -Math.sign(k), q = spot(s, e * 10.02), side = Math.atan2(-e * q.rx - q.tx * .9, -e * q.rz - q.tz * .9);
     sign(q.x, 1.5, q.z, side, 2.6, .8, .1, 2, [0, 0, 1, 1], [1, .5, .1], k > 0 ? 1 : 0); light(q.x - e * q.rx, 1.4, q.z - e * q.rz, [1, .5, .12], 5, 11, [-e * q.rx, 0, -e * q.rz]); }
   for (let i = 0; i < city.flags; i++) {
     const s = rr(0, L); if (inTunnel(s)) continue; const y0 = rr(8.5, 15), y1 = y0 + rr(-2, 2), a = spot(s, -14.6, y0), b = spot(s + rr(-7, 7), 14.6, y1), sag = rr(.5, 1.6), red = i % 5 === 0; let prev = [a.x, a.y, a.z];

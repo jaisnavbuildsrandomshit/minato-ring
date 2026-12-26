@@ -65,8 +65,9 @@ function open(corners) {
   const n = corners.length, edge = corners.map(([x, z], i) => { const [u, v] = corners[(i + 1) % n]; return Math.hypot(u - x, v - z); });
   const per = corners.map(([x, z], i) => { const [px, pz] = corners[(i + n - 1) % n], [qx, qz] = corners[(i + 1) % n]; return 1 / Math.tan(Math.acos(((px - x) * (qx - x) + (pz - z) * (qz - z)) / Math.hypot(px - x, pz - z) / Math.hypot(qx - x, qz - z)) / 2); });      // metres of edge each metre of radius takes
   const r = corners.map(c => Math.max(c[2], Math.min(130, Math.max(42, 1.6 * c[2]))));
+  const room = edge[n - 1] - corners[0][2] * per[0] - corners[n - 1][2] * per[n - 1] >= 150 ? 150 : 84;      // 84 where the written bends already leave the grid too little (Canal Weave)
   for (let again = true; again;) { again = false; for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n, over = r[i] * per[i] + r[j] * per[j] + (i === n - 1 ? 150 : 4) - edge[i], a = (r[i] - corners[i][2]) * per[i], b = (r[j] - corners[j][2]) * per[j];
+    const j = (i + 1) % n, over = r[i] * per[i] + r[j] * per[j] + (i === n - 1 ? room : 4) - edge[i],a = (r[i] - corners[i][2]) * per[i], b = (r[j] - corners[j][2]) * per[j];
     if (over > .01 && a + b > .01) { const t = Math.min(1, over / (a + b)); r[i] -= t * a / per[i]; r[j] -= t * b / per[j]; again = true; }
   } }
   return corners.map(([x, z], i) => [x, z, Math.round(r[i] * 10) / 10]);
