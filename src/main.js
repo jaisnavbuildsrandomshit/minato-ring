@@ -29,8 +29,8 @@ async function loadMap(id, rev) {
   const m = mapById(id); if (place.id === m.id && place.rev === rev) return;
   mode = 'busy'; hud.screen('loading'); hud.loading(.04, `Building ${m.name}`); R.cpu = null; await new Promise(r => setTimeout(r, 30));
   reseedSigns(); if (place.id || rev || m !== MAPS[0]) { setTrack(m, rev); learn(); }   // the first map is ready from the start
-  const w = buildWorld(m, rev); let lit = .25, ready; const up = new Promise(r => { ready = r; }), baked = bakeLight(w.lights, p => hud.loading(lit = .25 + p * .55), ready); await Promise.race([up, baked]); R.setMood(skyAt(m.mood, startOf(m.mood))); R.addWorld(w); hud.drawMap(); place = { id: m.id, rev, mood: m.mood, garage: w.garage }; R.cubeReady = false; const shaders = place.warm = R.warm(cam); if (!hero) loadCar(pick.id);
-  hud.loading(lit, 'Lighting the streets'); R.setLight(await baked); hud.loading(.85, 'Warming up'); await shaders;
+  const w = buildWorld(m, rev); let lit = .25, ready; const up = new Promise(r => { ready = r; }), baked = bakeLight(w.lights, p => hud.loading(lit = .25 + p * .55), ready); await Promise.race([up, baked]); R.setMood(skyAt(m.mood, startOf(m.mood))); R.addWorld(w); hud.drawMap(); place = { id: m.id, rev, mood: m.mood, garage: w.garage }; R.cubeReady = false; const shaders = place.warm = R.warm(cam); const car = hero ? null : new CarModel(loadCar(pick.id), R.U, true); if (car) { R.scene.add(car.group); place.warm = Promise.all([shaders, R.warm(cam)]); R.scene.remove(car.group); }      // the car's own shaders compile alongside the city's
+  hud.loading(lit, 'Lighting the streets'); R.setLight(await baked); hud.loading(.85, 'Warming up'); await place.warm;
 }
 
 // ---------- garage and grid ----------
