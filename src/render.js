@@ -162,6 +162,13 @@ export class Renderer {
     for (let i = 0; i < N; i++) { const b = i < n ? near[i] : null, d = far[i]; u.uBeamC.value[i].w = b ? Math.min(1, (end - d) / (end * .25)) : 0; if (b) { u.uBeamP.value[i].fromArray(b.p); u.uBeamD.value[i].fromArray(b.d); u.uBeamC.value[i].set(...b.c, u.uBeamC.value[i].w); } }
   }
 
+  /** Switches off, for the views from the camera, rivals whose light (the shader's own reach) cannot be in them; returns those to switch on again. The height covers the street and its mirror image. */
+  cullCars(cam) {
+    const off = [], box = this.reach ??= new THREE.Box3(), v = this.tmp; seen.setFromProjectionMatrix(toClip.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    for (let i = 1; i < S.NCARS; i++) { const a = this.U.uCarA.value[i], b = this.U.uCarB.value[i]; if (b.w < .5) continue; box.makeEmpty(); for (const s of [-16, 90]) for (const t of [-30, 30]) box.expandByPoint(v.set(a.x + a.z * s - a.w * t, 0, a.y + a.w * s + a.z * t)); box.min.y = -60; box.max.y = 60; if (!seen.intersectsBox(box)) { b.w = 0; off.push(b); } }
+    return off;
+  }
+
   blit(mat, target, clear = false) { this.quad.material = mat; this.gl.setRenderTarget(target); if (clear) this.gl.clear(); this.gl.render(this.quadScene, this.quadCam); }
 
   /** hero: physics car the reflections and shadows follow. fx: { wet, fade } */
@@ -178,7 +185,7 @@ export class Renderer {
     // 2. live cube map around the car, a face or two per frame
     this.only('view'); U.uEnv.value = this.none.cube; U.uPass.value = 2; const cc = this.cubeCam; cc.position.set(hero.x, 1.15, hero.z); U.uCamP.value.copy(cc.position); cc.updateMatrixWorld(); detail(hero.x, hero.z, -99, 35, 80, 25);
     if (!this.cubeReady) { cc.update(gl, scene); this.cubeReady = true; } else for (let i = 0; i < q.faces - (q.lazy && this.frame % 2 ? 1 : 0); i++) { const f = this.face = ((this.face ?? -1) + 1) % 6; see(cc.children[f], cc.renderTarget, f); }
-    U.uEnv.value = cc.renderTarget.texture;
+    U.uEnv.value = cc.renderTarget.texture; const unseen = this.cullCars(cam);      // after the cube, which looks every way
     // 3. the street upside down, for the wet road
     U.uPass.value = 1; U.uMir.value = -1; upsideDown(scene); U.uCamP.value.copy(cam.position); U.uCamP.value.y *= -1; cam.layers.set(LAYER.mirror); detail(cam.position.x, cam.position.z, 20, 90, 170, 80);
     // only the part below the horizon: the road never shows more than that
@@ -195,5 +202,6 @@ export class Renderer {
     // 7. fog, glow, lens and tone map; 8. up to screen size when drawn smaller; 9. sharpen
     const n = this.mFinal.uniforms; n.uTex.value = rt.main.texture; n.uBloom.value = rt.bloom[0].texture; n.uFog.value = rt.calm.texture; n.uDepth.value = rt.main.depthTexture; n.uNear.value = cam.near; n.uFar.value = cam.far; n.uWet.value = fx.wet; n.uFade.value = fx.fade; n.uExposure.value = this.exposure; n.uGlowAmt.value = this.glow; this.blit(this.mFinal, rt.ldr);
     if (rt.up) { this.mUpscale.uniforms.uTex.value = rt.ldr.texture; this.blit(this.mUpscale, rt.up); } const e = this.mSharpen.uniforms; e.uTex.value = (rt.up ?? rt.ldr).texture; e.uSharp.value = rt.up ? .85 : .45; this.blit(this.mSharpen, null);
+    for (const b of unseen) b.w = 1;
   }
 }
