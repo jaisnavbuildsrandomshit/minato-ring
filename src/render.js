@@ -22,7 +22,7 @@ class Blocks extends THREE.Mesh {
   onBeforeRender(gl, scene, cam) {
     seen.setFromProjectionMatrix(toClip.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(this.matrixWorld)); const { x, z } = this.eye, { dist, _multiDrawStarts: starts, _multiDrawCounts: counts } = this; let n = 0;
     for (const p of this.parts) {
-      const b = p.ball; if (!seen.intersectsSphere(b)) continue; const dx = b.center.x - x, dz = b.center.z - z, d = Math.sqrt(dx * dx + dz * dz) - b.radius, k = this.choose(p, d); if (k < 0) continue; let i = n++;
+      const b = p.ball, dx = b.center.x - x, dz = b.center.z - z, d = Math.sqrt(dx * dx + dz * dz) - b.radius, k = this.choose(p, d); if (k < 0 || !seen.intersectsSphere(b)) continue; let i = n++;       // distance first: it is the cheaper test
       if (this.near) for (; i && dist[i - 1] > d; i--) { dist[i] = dist[i - 1]; starts[i] = starts[i - 1]; counts[i] = counts[i - 1]; }       // nearest first, sorted in place: nothing is made each frame
       dist[i] = d; starts[i] = p.ranges[k][0] * 4; counts[i] = p.ranges[k][1];
     }
