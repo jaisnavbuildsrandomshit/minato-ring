@@ -6,6 +6,16 @@ export const PARTS = [
   { id: 'boost', name: 'Nitro', text: 'Stronger, longer nitro', per: '+10% power and tank' },
 ];
 export const LEVELS = 3, PRICE = [800, 1800, 3600];
+// Difficulty: pace scales each rival's PACE, up is the rivals' part levels, pay scales the prize. Tune the game here.
+export const DIFFS = [
+  { id: 'easy', name: 'Easy', pace: .84, up: [0, 0, 0, 0], pay: .6, about: 'Gentle rivals in standard cars' },
+  { id: 'medium', name: 'Medium', pace: .93, up: [0, 0, 0, 0], pay: 1, about: 'Quick rivals in standard cars' },
+  { id: 'hard', name: 'Hard', pace: 1, up: [1, 1, 1, 1], pay: 1.5, about: 'Fast rivals in tuned cars' },
+  { id: 'insane', name: 'Insane', pace: 1.06, up: [3, 3, 3, 3], pay: 2.2, about: 'Flat-out rivals in fully tuned cars' },
+];
+/** Anything unknown, from storage or a stranger, is Medium. */
+export const diffOf = id => DIFFS.find(d => d.id === id) ?? DIFFS[1];
+export const PACE = [.95, .91, .87, .83, .79];   // share of the racing-line speed each rival dares, by grid seat
 const KEY = 'minato-ring', int = (v, lo, hi, d) => Number.isInteger(v) && v >= lo && v <= hi ? v : d;
 
 /** Levels as four small whole numbers, whatever was stored or sent. */
@@ -31,4 +41,4 @@ export const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)
 export const levelsOf = car => save.up[car] ??= cleanLevels();
 export function buy(car, part) { const l = levelsOf(car), cost = PRICE[l[part]]; if (!(cost <= save.credits)) return false; save.credits -= cost; l[part]++; keep(); return true; }
 /** place counts from 0. */
-export const prize = (place, laps, length, style) => Math.round(([1000, 700, 500, 350, 250, 180][place] ?? 180) * laps * length / 8000 + style / 12);
+export const prize = (place, laps, length, style, diff) => Math.round((([1000, 700, 500, 350, 250, 180][place] ?? 180) * laps * length / 8000 + style / 12) * diffOf(diff).pay);
