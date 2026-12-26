@@ -29,8 +29,8 @@ async function loadMap(id, rev) {
   const m = mapById(id); if (place.id === m.id && place.rev === rev) return;
   mode = 'busy'; hud.screen('loading'); hud.loading(.04, `Building ${m.name}`); R.cpu = null; await new Promise(r => setTimeout(r, 30));
   reseedSigns(); if (place.id || rev || m !== MAPS[0]) { setTrack(m, rev); setRoad(gripOf(m)); learn(); }   // the first map is ready from the start
-  const w = buildWorld(m, rev); R.setMood(skyAt(m.mood, startOf(m.mood))); R.addWorld(w); hud.drawMap(); place = { id: m.id, rev, mood: m.mood, garage: w.garage }; R.cubeReady = false; const shaders = place.warm = R.warm(cam);
-  hud.loading(.25, 'Lighting the streets'); R.setLight(await bakeLight(w.lights, p => hud.loading(.25 + p * .55))); hud.loading(.85, 'Warming up'); await shaders;
+  const w = buildWorld(m, rev); let lit = .25, ready; const up = new Promise(r => { ready = r; }), baked = bakeLight(w.lights, p => hud.loading(lit = .25 + p * .55), ready); await Promise.race([up, baked]); R.setMood(skyAt(m.mood, startOf(m.mood))); R.addWorld(w); hud.drawMap(); place = { id: m.id, rev, mood: m.mood, garage: w.garage }; R.cubeReady = false; const shaders = place.warm = R.warm(cam); const car = hero ? null : new CarModel(loadCar(pick.id), R.U, true); if (car) { R.scene.add(car.group); place.warm = Promise.all([shaders, R.warm(cam)]); R.scene.remove(car.group); }      // the car's own shaders compile alongside the city's
+  hud.loading(lit, 'Lighting the streets'); R.setLight(await baked); hud.loading(.85, 'Warming up'); await place.warm;
 }
 
 // ---------- garage and grid ----------
@@ -213,7 +213,7 @@ function sky(dt, live) {
 // ---------- frame ----------
 let last = 0, acc = 0;
 function frame(now) {
-  requestAnimationFrame(frame); const raw = (now - last) / 1000; last = now; const dt = Math.min(raw, .1); if (!hero || !R.cpu || game.hold) return; if (raw < .25) govern(raw); tick(dt);
+  requestAnimationFrame(frame); const raw = Math.max(0, now - last) / 1000; last = now; const dt = Math.min(raw, .1); if (!hero || !R.cpu || game.hold) return; if (raw < .25) govern(raw); tick(dt);      // the first frame can carry a time from before start-up ended
 }
 function tick(dt) {
   if (mode !== 'paused') time += dt; const live = mode === 'race' || mode === 'finish' || mode === 'paused' && race.online;
@@ -245,7 +245,7 @@ async function boot() {
     picked: () => { save.pick = { ...hud.sel }; keep(); if (room) { room.update({ ...me(), car: hud.sel.car, paint: hud.sel.paint, up: levelsOf(hud.sel.car) }); if (room.hosting) room.set({ race: terms() }); } },
     hostRoom: name => enter(name, r => r.host(), 'Opening a room'), joinRoom: (code, name) => enter(name, r => r.join(code), 'Joining'), leaveRoom, startRoom, quality: setQuality, mute: m => audio.setMuted(m), camera: () => { view = (view + 1) % 3; } });
   hud.garage = { credits: save.credits, levels: levelsOf }; hud.pick(save.pick); hud.k.enter.nick.value = save.name; pick = { id: hud.sel.car, paint: hud.sel.paint };
-  hud.screen('loading'); hud.loading(.02, 'Opening the garage'); await new Promise(r => setTimeout(r)); R = new Renderer($('view')); R.textures(); setQuality('Auto'); loadCar(pick.id); const first = mapById(hud.sel.map); await loadMap(first.id, hud.sel.rev); await garage(); hud.loading(.95, 'Warming up'); await R.warm(cam); mode = 'menu'; tick(.016); hud.loading(1, 'Ready'); hud.screen('menu'); hud.selectCar((id, paint) => garage(id, paint)); last = performance.now(); requestAnimationFrame(frame);
+  hud.screen('loading'); hud.loading(.02, 'Opening the garage'); await new Promise(r => setTimeout(r)); R = new Renderer($('view')); R.textures(); setQuality('Auto'); R.warm(cam); const first = mapById(hud.sel.map); await loadMap(first.id, hud.sel.rev); await garage(); hud.loading(.95, 'Warming up'); await R.warm(cam); mode = 'menu'; tick(.016); hud.loading(1, 'Ready'); hud.screen('menu'); hud.selectCar((id, paint) => garage(id, paint)); last = performance.now(); requestAnimationFrame(frame);
   (async () => { for (const id of Object.keys(SPECS)) { loadCar(id); await new Promise(r => setTimeout(r, 60)); } })();   // the rest while the player looks around
   addEventListener('resize', () => R.resize());
   $('view').addEventListener('webglcontextlost', e => { e.preventDefault(); fail('The graphics driver reset. Reload the page to keep racing.'); });

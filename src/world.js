@@ -277,19 +277,29 @@ async function bakeShare({ lights, height, BOUNDS, VOL, MAP, G, GX, GZ, progress
   }
   return { col, dir, map };
 }
-const inWorker = (job, progress) => new Promise((ok, no) => {
-  const url = URL.createObjectURL(new Blob([`const f = ${bakeShare};onmessage = async e => { const r = await f({ ...e.data, progress: n => postMessage(n) }); postMessage(r, [r.col.buffer, r.dir.buffer, r.map.buffer]); };`], { type: 'text/javascript' })), w = new Worker(url), end = f => v => { w.terminate(); URL.revokeObjectURL(url); f(v); };
-  w.onmessage = e => typeof e.data === 'number' ? progress(e.data) : end(ok)(e.data); w.onerror = end(no); w.postMessage(job);
-});
-export async function bakeLight(lights, progress = () => {}) {
-  const { nx, ny, nz } = VOL, job = { height, BOUNDS, VOL, MAP, G, GX, GZ }, cores = Math.min(6, Math.max(1, (globalThis.navigator?.hardwareConcurrency ?? 2) - 2)); let done = 0; const tick = n => progress((done += n) / lights.length);
-  let parts; try { parts = await Promise.all(Array.from({ length: cores }, (_, c) => inWorker({ ...job, lights: lights.filter((_, i) => i % cores === c) }, tick))); }
-  catch { done = 0; parts = [await bakeShare({ ...job, lights, progress: n => { tick(n); return new Promise(r => setTimeout(r)); } })]; }     // no workers here: same sums on this thread
-  const { col, dir, map } = parts[0]; for (const p of parts.slice(1)) for (const k of ['col', 'dir', 'map']) { const a = parts[0][k], b = p[k]; for (let i = 0; i < a.length; i++) a[i] += b[i]; }
-  // spread light into cells buried in walls so filtering at facades does not pull in black
-  for (let pass = 0; pass < 2; pass++) { const src = col.slice(), sd = dir.slice();
-    for (let k = 1; k < nz - 1; k++) for (let j = 0; j < ny; j++) for (let i = 1; i < nx - 1; i++) { const o = ((k * ny + j) * nx + i) * 3; if (src[o] + src[o + 1] + src[o + 2] > 0) continue; let c = 0;
-      for (const w of [3, -3, nx * ny * 3, -nx * ny * 3]) { const p = o + w; if (src[p] + src[p + 1] + src[p + 2] > 0) { c++; for (let u = 0; u < 3; u++) { col[o + u] += src[p + u]; dir[o + u] += sd[p + u]; } } }
-      if (c) for (let u = 0; u < 3; u++) { col[o + u] /= c; dir[o + u] /= c; } } }
+/** Adds the shares together, then spreads light into cells buried in walls so filtering at facades does not pull in black. Also runs in a worker, where the shares arrive on ports straight from theirs. */
+async function joinShares({ parts, ports, VOL }) {
+  const got = parts ?? ports.map(p => new Promise(ok => { p.onmessage = e => ok(e.data); })), { nx, ny, nz } = VOL, { col, dir, map } = await got[0], add = (a, b) => { for (let i = 0; i < a.length; i++) a[i] += b[i]; };
+  for (let p = 1; p < got.length; p++) { const b = await got[p]; add(col, b.col); add(dir, b.dir); add(map, b.map); }      // in order, as each arrives: float sums depend on it
+  const src = new Float32Array(col.length), sd = new Float32Array(dir.length), near = [3, -3, nx * ny * 3, -nx * ny * 3];
+  for (let pass = 0; pass < 2; pass++) { src.set(col); sd.set(dir);
+    for (let k = 1; k < nz - 1; k++) for (let j = 0; j < ny; j++) for (let i = 1, o = ((k * ny + j) * nx + 1) * 3; i < nx - 1; i++, o += 3) { if (src[o] + src[o + 1] + src[o + 2] > 0) continue; let c = 0;
+      for (let w = 0; w < 4; w++) { const p = o + near[w]; if (src[p] + src[p + 1] + src[p + 2] > 0) { c++; col[o] += src[p]; col[o + 1] += src[p + 1]; col[o + 2] += src[p + 2]; dir[o] += sd[p]; dir[o + 1] += sd[p + 1]; dir[o + 2] += sd[p + 2]; } }
+      if (c) { col[o] /= c; col[o + 1] /= c; col[o + 2] /= c; dir[o] /= c; dir[o + 1] /= c; dir[o + 2] /= c; } } }
   return { col, dir, map };
+}
+/** Runs one of the two functions above in its own worker. A result goes to job.to if there is one; numbers posted on the way are progress. */
+const inWorker = (all, fn, job, give, progress) => new Promise((ok, no) => {
+  const url = URL.createObjectURL(new Blob([`const f = ${fn};onmessage = async e => { postMessage(0); const { to } = e.data, r = await f({ ...e.data, progress: n => postMessage(n) }), b = [r.col.buffer, r.dir.buffer, r.map.buffer]; if (to) { to.postMessage(r, b); postMessage({}); } else postMessage(r, b); };`], { type: 'text/javascript' })), w = new Worker(url), end = f => v => { URL.revokeObjectURL(url); f(v); };
+  all.push(w); w.onmessage = e => typeof e.data === 'number' ? progress(e.data) : end(ok)(e.data); w.onerror = end(no); w.postMessage(job, give);
+});
+/** up is called once every worker is running: from then on the bake goes on however busy this thread is. */
+export async function bakeLight(lights, progress = () => {}, up = () => {}) {
+  const job = { height, BOUNDS, VOL, MAP, G, GX, GZ }, cores = Math.min(6, Math.max(1, (globalThis.navigator?.hardwareConcurrency ?? 2) - 2)), workers = []; let done = 0, waiting = cores + 1; const tick = n => { if (!n && !--waiting) up(); progress((done += n) / lights.length); };
+  try {
+    const links = Array.from({ length: cores }, () => new MessageChannel()), ports = links.map(l => l.port2), joined = inWorker(workers, joinShares, { ports, VOL }, ports, tick);      // no share passes through this thread, which is busy building the scene
+    return (await Promise.all([joined, ...links.map(({ port1 }, c) => inWorker(workers, bakeShare, { ...job, to: port1, lights: lights.filter((_, i) => i % cores === c) }, [port1], tick))]))[0];
+  }
+  catch { done = 0; return joinShares({ parts: [await bakeShare({ ...job, lights, progress: n => { tick(n); return new Promise(r => setTimeout(r)); } })], VOL }); }     // no workers here: same sums on this thread
+  finally { for (const w of workers) w.terminate(); }
 }

@@ -47,11 +47,21 @@ export function at(s) {
   return { x: m(X), z: m(Z), tx: tx / l, tz: tz / l, k: m(K) };
 }
 
+// Which samples can be the nearest one anywhere in a 32 m square: found once per square, so a search without a hint skips the rest of the lap.
+const CELL = 32, grids = new WeakMap();
+function nearby(x, z) {
+  const { X, Z, N } = track; let grid = grids.get(X); if (!grid) grids.set(X, grid = new Map());
+  const i = Math.floor(x / CELL), j = Math.floor(z / CELL), key = i * 65536 + j; let list = grid.get(key);
+  if (!list) { const cx = (i + .5) * CELL, cz = (j + .5) * CELL, d = new Float64Array(N); let min = Infinity; for (let q = 0; q < N; q++) { const e = d[q] = (X[q] - cx) ** 2 + (Z[q] - cz) ** 2; if (e < min) min = e; }
+    const reach = (Math.sqrt(min) + CELL * Math.SQRT2) ** 2 + 1e-3; list = []; for (let q = 0; q < N; q++) if (d[q] <= reach) list.push(q); grid.set(key, list); }
+  return list;
+}
+
 /** Nearest centre line point. lat is metres to the right of it. Pass the previous index as hint to search locally. */
 export function locate(x, z, hint = -1) {
   const { N, X, Z, TX, TZ, ds } = track; let best = 1e18, b = 0;
-  const from = hint < 0 ? 0 : hint - 20, to = hint < 0 ? N : hint + 21;
-  for (let q = from; q < to; q++) { const i = (q + N) % N, d = (X[i] - x) ** 2 + (Z[i] - z) ** 2; if (d < best) { best = d; b = i; } }
+  if (hint < 0) for (const i of nearby(x, z)) { const d = (X[i] - x) ** 2 + (Z[i] - z) ** 2; if (d < best) { best = d; b = i; } }
+  else for (let q = hint - 20; q < hint + 21; q++) { const i = (q + N) % N, d = (X[i] - x) ** 2 + (Z[i] - z) ** 2; if (d < best) { best = d; b = i; } }
   if (hint >= 0 && best > 900) return locate(x, z);
   const dx = x - X[b], dz = z - Z[b], tx = TX[b], tz = TZ[b];
   return { i: b, s: wrap(b * ds + dx * tx + dz * tz), lat: dx * -tz + dz * tx, tx, tz };
