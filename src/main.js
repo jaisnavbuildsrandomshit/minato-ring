@@ -39,7 +39,7 @@ async function makeCar(id, paint, s, lat, isHero, up) {
   model.setPaint(paint); R.scene.add(model.group); return { id, body, model, hint: -1, s: 0, lat: 0, prog: 0, lapStart: 0, best: Infinity, last: 0, lap: 0, done: 0, dist: 0 };
 }
 function clearCars() { for (const c of cars) R.scene.remove(c.model.group); cars = []; puffs = []; }
-let job = 0;
+let job = 0, turn = 0;
 async function garage(id = pick.id, paint = pick.paint) {
   pick = { id, paint }; const n = ++job;
   if (mode === 'menu' && hero?.id === id) { hero.model.setPaint(paint); return; }
@@ -48,14 +48,14 @@ async function garage(id = pick.id, paint = pick.paint) {
 }
 /** seats: online only, the grid the host drew up: [{ id, name, car, paint, up, ai }]. */
 async function startRace({ car = pick.id, laps = 3, quality, map = place.id, rev = place.rev, seats } = {}) {
-  audio.unlock(); if (quality) setQuality(quality); job++; await loadMap(map, rev); mode = 'busy'; pick.id = car; const grid = [], mine = seats ? seats.findIndex(p => p.id === room.id) : NCARS - 1;
+  const n = ++turn; audio.unlock(); mode = 'busy'; await hud.cover('race', map); if (n !== turn) return; if (quality) setQuality(quality); job++; await loadMap(map, rev); mode = 'busy'; pick.id = car; const grid = [], mine = seats ? seats.findIndex(p => p.id === room.id) : NCARS - 1;
   for (let i = 0; i < NCARS; i++) { const p = seats?.[i] ?? (i === mine ? { car, paint: pick.paint, up: levelsOf(car) } : { car: GRID[i], paint: (pick.paint + 1 + i % 4) % PAINTS.length }); grid.push(Object.assign(await makeCar(p.car, p.paint, track.length - 9 - i * 9, i % 2 ? 3 : -3, i === mine, p.up), { seat: i, id: p.id, human: !!seats && !p.ai, name: i === mine ? 'You' : seats ? p.name : NAMES[i] })); }
   clearCars(); cars = grid; hero = cars[mine];
   cars.forEach((c, i) => { c.driver = null; if (c !== hero && seats && (c.human || !room.hosting)) c.remote = [c.body.x, c.body.z, c.body.yaw, 0, 0, 0, 0, 0]; else if (c !== hero) hire(c); const q = locate(c.body.x, c.body.z); c.hint = q.i; c.s = q.s; c.prog = q.s - track.length; });
   race = { laps, map, rev, t: -3.6, shown: 9, results: [], wrong: 0, style: 0, slide: 0, calm: 0, online: !!seats, hold: !!seats }; $('ui').firstChild.classList.toggle('net', !!seats); mode = 'race'; view = 0; R.cubeReady = false; camReady = false; hud.screen('race'); audio.resume();
 }
 const hire = c => { c.remote = null; c.human = false; c.driver = new Driver(c.body, { seed: 11 + c.seat * 7 }); c.driver.pace = PACE[c.seat % PACE.length]; };
-const toMenu = async (screen = 'menu') => { rememberAuto(); if (race?.online && room) { if (room.hosting) { room.waiting = null; room.all({ t: 'end' }); room.set({ busy: false }); } else room.send({ t: 'quit' }); } mode = 'menu'; race = null; hero = null; hud.parts(); hud.screen(screen); await garage(); };
+const toMenu = async (screen = 'menu') => { rememberAuto(); if (race?.online && room) { if (room.hosting) { room.waiting = null; room.all({ t: 'end' }); room.set({ busy: false }); } else room.send({ t: 'quit' }); } if (race) { const n = ++turn; mode = 'busy'; await hud.cover('back'); if (n !== turn) return; } mode = 'menu'; race = null; hero = null; hud.parts(); hud.screen(screen); await garage(); };
 const ended = () => race?.online || room ? toMenu('online') : startRace({ laps: race?.laps });
 function pause(on) { if (on && mode === 'race') { mode = 'paused'; hud.screen('paused'); if (race.online) keys.clear(); else audio.suspend(); } else if (!on && mode === 'paused') { mode = 'race'; hud.screen('race'); audio.resume(); } }
 
@@ -173,9 +173,12 @@ function effects(dt) {
 
 // ---------- camera ----------
 const eye = new THREE.Vector3(), look = new THREE.Vector3(), want = new THREE.Vector3(), aim = new THREE.Vector3(); let camYaw = 0, camReady = false, lean = 0;
+// the garage camera follows the open screen: [angle from the nose, sway, distance, height, look height, look forward]
+const VIEWS = { menu: [.62, .5, 1, 1.5, .62, 0], upgrades: [1.05, .06, .66, .8, .5, 1.1], online: [.22, .1, .95, .8, .6, 0], maps: [.7, .25, 1.5, 11, .3, 0] }, rig = [...VIEWS.menu];
 function camera(dt) {
+  if (mode === 'busy' && race) return;      // hold still while the wall closes over the race
   const b = hero.body, v = Math.abs(b.speed), v01 = clamp(v / 85, 0, 1);
-  if (mode === 'menu' || mode === 'busy') { orbit += dt * (calm ? 0 : .055); const a = .62 + Math.sin(orbit) * .5, asp = innerWidth / innerHeight, wide = asp > 1.15, d = 6.2 * Math.max(1, (wide ? 1.75 : 1.05) / asp); eye.set(b.x + Math.sin(b.yaw + a) * d, 1.5 + .3 * Math.sin(orbit * .7), b.z + Math.cos(b.yaw + a) * d); look.set(b.x, .62, b.z); cam.position.copy(eye); cam.up.set(0, 1, 0); cam.lookAt(look); cam.fov = 44; cam.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth * .16 : 0, wide ? 0 : innerHeight * .2, innerWidth, innerHeight); return; }
+  if (mode === 'menu' || mode === 'busy') { orbit += dt * (calm ? 0 : .055); (calm ? VIEWS.menu : VIEWS[hud.current] ?? VIEWS.menu).forEach((v, i) => rig[i] += (v - rig[i]) * ease(dt, 6)); const [turned, sway, near, high, low, ahead] = rig, a = turned + Math.sin(orbit) * sway, asp = innerWidth / innerHeight, wide = asp > 1.15, d = 6.2 * near * Math.max(1, (wide ? 1.75 : 1.05) / asp); eye.set(b.x + Math.sin(b.yaw + a) * d, high + .3 * Math.sin(orbit * .7), b.z + Math.cos(b.yaw + a) * d); look.set(b.x + Math.sin(b.yaw) * ahead, low, b.z + Math.cos(b.yaw) * ahead); cam.position.copy(eye); cam.up.set(0, 1, 0); cam.lookAt(look); cam.fov = 44; cam.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth * .16 : 0, wide ? 0 : innerHeight * .2, innerWidth, innerHeight); return; }
   if (cam.view?.enabled) cam.clearViewOffset();
   if (mode === 'finish') { orbit += dt * .22; eye.set(b.x + Math.sin(b.yaw + 2.6 + orbit) * 8, 2, b.z + Math.cos(b.yaw + 2.6 + orbit) * 8); cam.position.lerp(eye, ease(dt, 2.5)); look.lerp(want.set(b.x, .8, b.z), ease(dt, 8)); cam.up.set(0, 1, 0); cam.lookAt(look); cam.fov += (50 - cam.fov) * ease(dt, 2); cam.updateProjectionMatrix(); return; }
   const travel = v > 3 && b.speed > 0 ? Math.atan2(b.vx, b.vz) : b.yaw; let slip = travel - b.yaw; slip = Math.atan2(Math.sin(slip), Math.cos(slip)); const target = b.yaw + clamp(slip, -.8, .8) * .72;      // in a slide the camera looks where the car is going, not where it points
