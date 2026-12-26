@@ -3,7 +3,7 @@
 import { track } from './track.js';
 import { MAPS, mapById } from './maps.js';
 import { SPECS } from './physics.js';
-import { PARTS, LEVELS, PRICE, tune } from './upgrades.js';
+import { PARTS, LEVELS, PRICE, tune, DIFFS, diffOf } from './upgrades.js';
 import { Wall, FLIP } from './wall.js';
 import './hud.css';
 import wide from './assets/fonts/archivo/ArchivoWide-SemiBold.woff2';
@@ -118,6 +118,7 @@ const TEMPLATE = () => `
   <div class="setup plate">
     <button class="ticket b" data-act="maps" data-k="ticket"><span class="sr">Map: </span><i class="art" data-k="ticketArt"></i><span class="on"><b data-k="mapName"></b><em data-k="mapMood"></em></span></button>
     <fieldset class="seg b"><legend>Laps</legend>${radios('laps', [[1, '1'], [3, '3'], [5, '5']], 3)}</fieldset>
+    <fieldset class="seg diff b" aria-describedby="diffNote"><legend>Difficulty</legend>${radios('diff', DIFFS.map(d => [d.id, d.name]), 'medium')}<p id="diffNote" data-k="diffNote"></p></fieldset>
     <div class="row b"><button data-act="upgrades">Upgrades <small data-k="credits"></small></button><button data-act="online" data-k="onlineBtn">Online</button></div>
     <button class="primary race-go b" data-act="start">Race</button>
   </div>
@@ -235,7 +236,7 @@ export class Hud {
     this.k = {};
     for (const n of el.querySelectorAll('[data-k]')) this.k[n.dataset.k] = n;
     this.cache = {};
-    this.sel = { car: 'kestrel', paint: 0, laps: 3, quality: 'auto', map: MAPS[0].id, rev: false };
+    this.sel = { car: 'kestrel', paint: 0, laps: 3, diff: 'medium', quality: 'auto', map: MAPS[0].id, rev: false };
     this.garage = { credits: 0, levels: () => [0, 0, 0, 0] };
     this.muted = false;
     this.dots = [];
@@ -290,6 +291,7 @@ export class Hud {
     if (name === 'car') this.sel.car = value;
     else if (name === 'paint') this.sel.paint = +value;
     else if (name === 'laps') { this.sel.laps = +value; this.h.picked?.(); return; }
+    else if (name === 'diff') { this.sel.diff = value; this.#showDiff(); this.h.picked?.(); return; }
     else if (name === 'map' || name === 'rev') { if (name === 'map') this.sel.map = value; else this.sel.rev = value === '1'; this.#showMap(); this.#preview(); this.h.picked?.(); return; }
     else if (name === 'quality' || name === 'quality2') {
       this.sel.quality = value;
@@ -311,9 +313,10 @@ export class Hud {
   /** Sets the menu from a saved choice; unknown values are ignored. */
   pick(v) {
     const tick = (name, value) => { const r = [...this.el.querySelectorAll(`input[name="${name}"]`)].find(i => i.value === String(value)); if (r) r.checked = true; return !!r; };
-    if (tick('car', v.car)) this.sel.car = v.car; if (tick('paint', v.paint)) this.sel.paint = +v.paint; if (tick('laps', v.laps)) this.sel.laps = +v.laps; if (tick('map', v.map)) this.sel.map = v.map; tick('map', this.sel.map); if (typeof v.rev === 'boolean') { this.sel.rev = v.rev; tick('rev', +v.rev); }
-    this.#showCar(); this.#showMap();
+    if (tick('car', v.car)) this.sel.car = v.car; if (tick('paint', v.paint)) this.sel.paint = +v.paint; if (tick('laps', v.laps)) this.sel.laps = +v.laps; if (tick('diff', v.diff)) this.sel.diff = v.diff; if (tick('map', v.map)) this.sel.map = v.map; tick('map', this.sel.map); if (typeof v.rev === 'boolean') { this.sel.rev = v.rev; tick('rev', +v.rev); }
+    this.#showCar(); this.#showMap(); this.#showDiff();
   }
+  #showDiff() { const d = diffOf(this.sel.diff); this.k.diffNote.textContent = `${d.about}. Prize x${d.pay}.`; }
   #showMap() {
     const m = mapById(this.sel.map), k = this.k;
     k.mapName.textContent = m.name + (this.sel.rev ? ', reversed' : ''); k.mapMood.textContent = m.mood.name;
@@ -467,7 +470,7 @@ export class Hud {
       li.firstChild.textContent = p.name + (p.id === room.me ? ' (you)' : ''); li.lastChild.textContent = CARS.find(c => c.id === p.car).name; return li;
     }));
     k.startRoom.disabled = !room.hosting || room.busy; k.startRoom.textContent = room.busy ? 'Race in progress' : room.hosting ? 'Start race' : 'Waiting for the host to start';
-    if (!note) k.roomNote.textContent = `${m.name}${room.race.rev ? ', reversed' : ''}. ${room.race.laps} ${room.race.laps === 1 ? 'lap' : 'laps'}. Empty seats get computer drivers.`;
+    if (!note) k.roomNote.textContent = `${m.name}${room.race.rev ? ', reversed' : ''}. ${room.race.laps} ${room.race.laps === 1 ? 'lap' : 'laps'}, ${diffOf(room.race.diff).name}. Empty seats get computer drivers.`;
   }
 
   /** A short call-out in the middle of the screen. */
@@ -585,13 +588,13 @@ export class Hud {
     clearTimeout(this.bankTimer); this.bankTimer = setTimeout(() => { b.hidden = true; }, 600);
   }
 
-  finish({ results, bestLap, earned = 0, online = false }) {
+  finish({ results, bestLap, earned = 0, diff, online = false }) {
     const enter = this.current !== 'finish', k = this.k, mine = results.findIndex(r => r.me);
     k.again.textContent = online ? 'Back to room' : 'Race again';
     k.medal.textContent = mine >= 0 ? ordinal(mine + 1) : '';
     k.finishTitle.textContent = mine === 0 ? 'You won' : mine > 0 ? `You finished ${ordinal(mine + 1)}` : 'Finished';
     k.finishBest.textContent = bestLap > 0 ? `Best lap ${fmt(bestLap)}` : '';
-    const say = v => earned ? `+${Math.round(v).toLocaleString('en')} credits` : '';
+    const say = v => earned ? `+${Math.round(v).toLocaleString('en')} credits on ${diffOf(diff).name}` : '';
     k.results.replaceChildren(...results.map((r, i) => {
       const tr = document.createElement('tr');
       if (r.me) tr.className = 'me';
