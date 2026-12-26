@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "node build.mjs --serve",
     "build": "node build.mjs",
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.js\"",
     "cars": "blender -b --factory-startup --python tools/cars.py --"
   },
   "dependencies": {
