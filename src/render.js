@@ -6,6 +6,7 @@ import { drawAtlas } from './signs.js';
 import { LAYER, blocks as blockGeo } from './cars.js';
 import { skins, TEX, SKINS, noise, NOISE } from './skins.js';
 import { SKY } from './props.js';
+import { upsideDown } from './vox.js';
 
 export const QUALITY = {
   Ultra: { dpr: 2, msaa: 4, steps: 18, fog: .5, mirror: 1, cube: 256, faces: 2, shadow: 2048, sun: 4096, rain: 9000, min: .7 },
@@ -16,12 +17,16 @@ export const QUALITY = {
 const seen = new THREE.Frustum(), toClip = new THREE.Matrix4();
 class Blocks extends THREE.Mesh {
   constructor(geometry, material, parts, eye, choose, near = false) {
-    super(geometry, material); Object.assign(this, { parts, eye, choose, near, isBatchedMesh: true, _multiDrawStarts: new Int32Array(parts.length), _multiDrawCounts: new Int32Array(parts.length), _multiDrawCount: 0, _multiDrawInstances: null, _colorsTexture: null });      // the fields three.js reads for its own batches
+    super(geometry, material); Object.assign(this, { parts, eye, choose, near, isBatchedMesh: true, _multiDrawStarts: new Int32Array(parts.length), _multiDrawCounts: new Int32Array(parts.length), _multiDrawCount: 0, _multiDrawInstances: null, _colorsTexture: null, dist: new Float64Array(parts.length) });      // the fields three.js reads for its own batches
   }
   onBeforeRender(gl, scene, cam) {
-    seen.setFromProjectionMatrix(toClip.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(this.matrixWorld)); const { x, z } = this.eye, show = [];
-    for (const p of this.parts) { if (!seen.intersectsSphere(p.ball)) continue; const d = Math.hypot(p.ball.center.x - x, p.ball.center.z - z) - p.ball.radius, k = this.choose(p, d); if (k >= 0) show.push([d, p.ranges[k]]); }
-    if (this.near) show.sort((a, b) => a[0] - b[0]); this._multiDrawCount = show.length; show.forEach(([, [start, count]], i) => { this._multiDrawStarts[i] = start * 4; this._multiDrawCounts[i] = count; });
+    seen.setFromProjectionMatrix(toClip.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(this.matrixWorld)); const { x, z } = this.eye, { dist, _multiDrawStarts: starts, _multiDrawCounts: counts } = this; let n = 0;
+    for (const p of this.parts) {
+      const b = p.ball; if (!seen.intersectsSphere(b)) continue; const dx = b.center.x - x, dz = b.center.z - z, d = Math.sqrt(dx * dx + dz * dz) - b.radius, k = this.choose(p, d); if (k < 0) continue; let i = n++;
+      if (this.near) for (; i && dist[i - 1] > d; i--) { dist[i] = dist[i - 1]; starts[i] = starts[i - 1]; counts[i] = counts[i - 1]; }       // nearest first, sorted in place: nothing is made each frame
+      dist[i] = d; starts[i] = p.ranges[k][0] * 4; counts[i] = p.ranges[k][1];
+    }
+    this._multiDrawCount = n;
   }
 }
 export const PUFFS = 700;
@@ -93,7 +98,7 @@ export class Renderer {
   /** Puts a generated city in the scene, replacing the last one. Materials are kept, so nothing recompiles. */
   addWorld(w) {
     // nothing in the four lists ever moves
-    for (const o of this.world ?? []) { o.removeFromParent(); o.geometry.dispose(); } this.world = []; this.beams = w.beams; this.lists ??= Object.fromEntries(['view', 'sun', 'shade', 'first'].map(k => { const g = new THREE.Group(); g.updateMatrixWorld = () => {}; this.scene.add(g); return [k, g]; })); this.area = w.area; this.U.uLand.value.set(...w.land ?? [0, 0, 0], w.open ? 1 : 0); this.U.uSea.value = w.sea; let made = 0; const mats = this.mats ??= [];
+    for (const o of this.world ?? []) { o.removeFromParent(); o.geometry.dispose(); } this.world = []; this.beams = w.beams; this.lists ??= Object.fromEntries(['view', 'sun', 'shade', 'first'].map(k => { const g = new THREE.Group(); g.updateMatrixWorld = () => {}; g.still = true; this.scene.add(g); return [k, g]; })); this.area = w.area; this.U.uLand.value.set(...w.land ?? [0, 0, 0], w.open ? 1 : 0); this.U.uSea.value = w.sea; let made = 0; const mats = this.mats ??= [];
     const U = this.U, mat = (v, f, o) => mats[made++] ??= new THREE.ShaderMaterial({ uniforms: U, vertexShader: v, fragmentShader: f, ...o }), add = (g, m, layers, order = 0, o = new THREE.Mesh(g, m)) => { o.frustumCulled = false; o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; o.matrixWorld = this.scene.matrixWorld; o.renderOrder = order; o.layers.disableAll(); layers.forEach(l => o.layers.enable(l)); this.lists[layers[0] === LAYER.sun ? 'sun' : layers[0] === LAYER.propShadow ? 'shade' : order < 0 ? 'first' : 'view'].add(o); this.world.push(o); return o; };
     const all = [LAYER.main, LAYER.mirror, LAYER.cube], cube = new THREE.BoxGeometry(1, 1, 1), depthFS = 'void main() { gl_FragColor = vec4(1.); }';
     const inst = (data, stride, names) => { const g = new THREE.InstancedBufferGeometry(); g.index = cube.index; g.setAttribute('position', cube.attributes.position); g.setAttribute('normal', cube.attributes.normal); const b = new THREE.InstancedInterleavedBuffer(data, stride); names.forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(b, 4, i * 4))); g.instanceCount = data.length / stride; let x = 0, z = 0, r = 0; for (let i = 0; i < data.length; i += stride) { x += data[i]; z += data[i + 2]; } x /= g.instanceCount; z /= g.instanceCount;
@@ -151,17 +156,17 @@ export class Renderer {
 
   /** The nearest lamps ahead light up the air. The furthest one fades out, so none appears or goes at once. */
   pickBeams(cam) {
-    const { x, y, z } = cam.position, f = cam.getWorldDirection(this.tmp), u = this.mVol.uniforms, N = S.BEAMS, near = [];
-    for (const b of this.beams) { const dx = b.p[0] - x, dz = b.p[2] - z, d = Math.hypot(dx, b.p[1] - y, dz); if (d < 160 && dx * f.x + dz * f.z > -b.p[3]) near.push([d, b]); }
-    near.sort((a, b) => a[0] - b[0]); const end = Math.min(160, near[N]?.[0] ?? 160);
-    for (let i = 0; i < N; i++) { const [d, b] = near[i] ?? []; u.uBeamC.value[i].w = b ? Math.min(1, (end - d) / (end * .25)) : 0; if (b) { u.uBeamP.value[i].fromArray(b.p); u.uBeamD.value[i].fromArray(b.d); u.uBeamC.value[i].set(...b.c, u.uBeamC.value[i].w); } }
+    const { x, y, z } = cam.position, f = cam.getWorldDirection(this.tmp), u = this.mVol.uniforms, N = S.BEAMS, near = this.near ??= [], far = this.far ??= new Float64Array(N + 1); let n = 0;
+    for (const b of this.beams) { const dx = b.p[0] - x, dy = b.p[1] - y, dz = b.p[2] - z, d = Math.sqrt(dx * dx + dy * dy + dz * dz); if (d >= 160 || dx * f.x + dz * f.z <= -b.p[3] || n > N && d >= far[N]) continue; let i = n > N ? N : n++; for (; i && far[i - 1] > d; i--) { far[i] = far[i - 1]; near[i] = near[i - 1]; } far[i] = d; near[i] = b; }
+    const end = n > N ? far[N] : 160;
+    for (let i = 0; i < N; i++) { const b = i < n ? near[i] : null, d = far[i]; u.uBeamC.value[i].w = b ? Math.min(1, (end - d) / (end * .25)) : 0; if (b) { u.uBeamP.value[i].fromArray(b.p); u.uBeamD.value[i].fromArray(b.d); u.uBeamC.value[i].set(...b.c, u.uBeamC.value[i].w); } }
   }
 
   blit(mat, target, clear = false) { this.quad.material = mat; this.gl.setRenderTarget(target); if (clear) this.gl.clear(); this.gl.render(this.quadScene, this.quadCam); }
 
   /** hero: physics car the reflections and shadows follow. fx: { wet, fade } */
   render(cam, hero, dt, fx) {
-    const { gl, scene, U, q, rt } = this, V = this.tmp ??= new THREE.Vector3(); gl.info.reset(); this.frame++; cam.updateMatrixWorld(); const place = () => { scene.matrixWorldAutoUpdate = true; scene.updateMatrixWorld(true); scene.matrixWorldAutoUpdate = false; }; place();   // once per flip, not once per view
+    const { gl, scene, U, q, rt } = this, V = this.tmp ??= new THREE.Vector3(); gl.info.reset(); this.frame++; cam.updateMatrixWorld(); scene.matrixWorldAutoUpdate = true; scene.updateMatrixWorld(true); scene.matrixWorldAutoUpdate = false;   // once a frame, not once a view
     const see = (c, target, face = 0) => { gl.setRenderTarget(target, face); gl.clear(); gl.render(scene, c); };
     const detail = (x, z, full, mid, end, bits) => Object.assign(this.eye, { x, z, full, mid, end, bits, shade: 40 });       // full blocks up close, then blocks twice and four times the size
     // 1. shadows: one from the strongest street light around the car, one from its own headlights
@@ -175,9 +180,9 @@ export class Renderer {
     if (!this.cubeReady) { cc.update(gl, scene); this.cubeReady = true; } else for (let i = 0; i < q.faces - (q.lazy && this.frame % 2 ? 1 : 0); i++) { const f = this.face = ((this.face ?? -1) + 1) % 6; see(cc.children[f], cc.renderTarget, f); }
     U.uEnv.value = cc.renderTarget.texture;
     // 3. the street upside down, for the wet road
-    U.uPass.value = 1; U.uMir.value = -1; scene.scale.y = -1; place(); U.uCamP.value.copy(cam.position); U.uCamP.value.y *= -1; cam.layers.set(LAYER.mirror); detail(cam.position.x, cam.position.z, 20, 90, 170, 80);
+    U.uPass.value = 1; U.uMir.value = -1; upsideDown(scene); U.uCamP.value.copy(cam.position); U.uCamP.value.y *= -1; cam.layers.set(LAYER.mirror); detail(cam.position.x, cam.position.z, 20, 90, 170, 80);
     // only the part below the horizon: the road never shows more than that
-    const top = Math.ceil(rt.mirror.height * Math.min(1, .5 - .5 * cam.getWorldDirection(V).y / Math.max(.2, Math.hypot(V.x, V.z)) / Math.tan(cam.fov * Math.PI / 360) + .14)); rt.mirror.scissorTest = true; rt.mirror.scissor.set(0, 0, rt.mirror.width, top); see(cam, rt.mirror); scene.scale.y = 1; place(); U.uMir.value = 1;
+    const top = Math.ceil(rt.mirror.height * Math.min(1, .5 - .5 * cam.getWorldDirection(V).y / Math.max(.2, Math.hypot(V.x, V.z)) / Math.tan(cam.fov * Math.PI / 360) + .14)); rt.mirror.scissorTest = true; rt.mirror.scissor.set(0, 0, rt.mirror.width, top); see(cam, rt.mirror); upsideDown(scene); U.uMir.value = 1;
     // 4. the real view
     this.only('view', 'first'); U.uPass.value = 0; U.uShade.value = 1; U.uMirror.value = rt.mirror.texture; U.uCamP.value.copy(cam.position); cam.layers.set(LAYER.main); detail(cam.position.x, cam.position.z, 75, 200, 1e9, 190); see(cam, rt.main);
     // 5. fog

@@ -38,3 +38,6 @@ export function mesh(v, size, [ox, oy, oz] = [v.nx / 2, 0, v.nz / 2], plain = fa
   }
   return { pos: new Float32Array(P), nor: new Int8Array(N), col: new Uint8Array(C), uv: new Uint16Array(U), idx: new Uint32Array(I) };
 }
+
+/** Mirrors everything that is placed, or puts it back, by turning one row of each matrix over. The renderer's unmoving meshes share the scene's matrix, so their lists are passed over. */
+export function upsideDown(o) { const e = o.matrixWorld.elements; e[1] = -e[1]; e[5] = -e[5]; e[9] = -e[9]; e[13] = -e[13]; for (const c of o.children) if (!c.still) upsideDown(c); }
