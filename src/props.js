@@ -11,7 +11,7 @@ export const LEAVES = { sakura: ['#ff9ecb', '#ffb7d9', '#f77fb6', '#ffd3e8'], gr
 function tree(seed, leaves) {
   const r = maker(seed), v = new Vox(16, 24, 16), bark = v.ink('#6b4a35'), dark = v.ink('#553a2b'), tones = leaves.map(c => v.ink(c, K.leaf)), h = 8 + Math.floor(r() * 3), blobs = [[8, h + 4, 8, 5.4 + r()]];
   for (let i = 0; i < 4; i++) { const a = i * 1.57 + r(), d = 2.6 + r() * 1.4; blobs.push([8 + Math.cos(a) * d, h + 1.5 + r() * 4, 8 + Math.sin(a) * d, 3 + r() * 1.2]); }
-  for (let z = 0; z < 16; z++) for (let y = h - 3; y < 24; y++) for (let x = 0; x < 16; x++) { let d = 9; for (const [a, b, c, q] of blobs) d = Math.min(d, Math.hypot(x + .5 - a, (y + .5 - b) * 1.15, z + .5 - c) / q); if (d < .86 + r() * .2) v.set(x, y, z, tones[Math.min(3, Math.floor(r() * 3.2 + (y > h + 6 ? .9 : 0)))]); }
+  for (let z = 0; z < 16; z++) for (let y = h - 3; y < 24; y++) for (let x = 0; x < 16; x++) { let d = 9; for (const [a, b, c, q] of blobs) { const e = x + .5 - a, f = (y + .5 - b) * 1.15, g = z + .5 - c; d = Math.min(d, Math.sqrt(e * e + f * f + g * g) / q); } if (d < .86 + r() * .2) v.set(x, y, z, tones[Math.min(3, Math.floor(r() * 3.2 + (y > h + 6 ? .9 : 0)))]); }
   for (let y = 0; y < h + 2; y++) v.box(7, y, 7, 2, 1, 2, r() < .4 ? dark : bark); v.box(6, 0, 7, 4, 1, 2, dark); v.box(7, 0, 6, 2, 1, 4, dark); v.box(5, h - 2, 7, 2, 1, 1, bark); v.box(9, h - 3, 8, 2, 1, 1, bark);
   return both(v, .3);
 }
@@ -55,9 +55,9 @@ export function merge(list, size = 45) {
   const pack = ps => {
     let v = 0, n = 0; for (const { m } of ps) { v += m.pos.length / 3; n += m.idx.length; }
     const o = { pos: new Float32Array(v * 3), nor: new Int8Array(v * 4), col: new Uint8Array(v * 4), uv: new Uint16Array(v * 2), idx: new Uint32Array(n) }; let a = 0, b = 0;
-    for (const { m, x, y, z, yaw } of ps) { const c = Math.cos(yaw), s = Math.sin(yaw), k = m.pos.length / 3; o.col.set(m.col, a * 4); o.uv.set(m.uv, a * 2);
-      for (let i = 0; i < k; i++) { const px = m.pos[i * 3], pz = m.pos[i * 3 + 2], nx = m.nor[i * 4], nz = m.nor[i * 4 + 2], q = (a + i) * 3, w = (a + i) * 4; o.pos[q] = x + px * c + pz * s; o.pos[q + 1] = y + m.pos[i * 3 + 1]; o.pos[q + 2] = z - px * s + pz * c; o.nor[w] = nx * c + nz * s; o.nor[w + 1] = m.nor[i * 4 + 1]; o.nor[w + 2] = nz * c - nx * s; o.nor[w + 3] = m.nor[i * 4 + 3]; }
-      for (let i = 0; i < m.idx.length; i++) o.idx[b + i] = m.idx[i] + a; a += k; b += m.idx.length; }
+    for (const { m, x, y, z, yaw } of ps) { const c = Math.cos(yaw), s = Math.sin(yaw), { pos, nor, idx } = m, P = o.pos, M = o.nor, I = o.idx, k = pos.length / 3; o.col.set(m.col, a * 4); o.uv.set(m.uv, a * 2);
+      for (let i = 0, f = 0, g = 0, q = a * 3, w = a * 4; i < k; i++, f += 3, g += 4, q += 3, w += 4) { const px = pos[f], pz = pos[f + 2], nx = nor[g], nz = nor[g + 2]; P[q] = x + px * c + pz * s; P[q + 1] = y + pos[f + 1]; P[q + 2] = z - px * s + pz * c; M[w] = nx * c + nz * s; M[w + 1] = nor[g + 1]; M[w + 2] = nz * c - nx * s; M[w + 3] = nor[g + 3]; }
+      for (let i = 0; i < idx.length; i++) I[b + i] = idx[i] + a; a += k; b += idx.length; }
     return o;
   };
   return [...blocks.values()].map(ps => ({ near: pack(ps), far: pack(ps.map(p => ({ ...p, m: p.m.far }))), tiny: pack(ps.map(p => ({ ...p, m: p.m.tiny }))) }));

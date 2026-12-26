@@ -9,11 +9,11 @@ const mod = i => ((i % N) + N) % N;
 
 // lateral offset (metres right of centre) that minimises curvature, coarse to fine
 function relax() {
-  const o = new Float64Array(N), px = i => X[i] - TZ[i] * o[i], pz = i => Z[i] + TX[i] * o[i];
+  const { N, X, Z, TX, TZ } = track, o = new Float64Array(N), px = Float64Array.from(X), pz = Float64Array.from(Z);      // px, pz: where the line runs now; all local, which runs much faster
   for (const k of [24, 12, 6, 3, 1]) for (let it = 0; it < 250; it++) for (let i = 0; i < N; i++) {
-    const a = mod(i - k), b = mod(i + k), c = mod(i - 2 * k), d = mod(i + 2 * k);
-    const tx = (4 * (px(a) + px(b)) - px(c) - px(d)) / 6 - px(i), tz = (4 * (pz(a) + pz(b)) - pz(c) - pz(d)) / 6 - pz(i);
-    o[i] = clamp(o[i] + .7 * (-tx * TZ[i] + tz * TX[i]), -EDGE, EDGE);
+    const a = i < k ? i - k + N : i - k, b = i + k >= N ? i + k - N : i + k, c = i < 2 * k ? i - 2 * k + N : i - 2 * k, d = i + 2 * k >= N ? i + 2 * k - N : i + 2 * k;
+    const tx = (4 * (px[a] + px[b]) - px[c] - px[d]) / 6 - px[i], tz = (4 * (pz[a] + pz[b]) - pz[c] - pz[d]) / 6 - pz[i]; let w = o[i] + .7 * (-tx * TZ[i] + tz * TX[i]); w = o[i] = w < -EDGE ? -EDGE : w > EDGE ? EDGE : w;
+    px[i] = X[i] - TZ[i] * w; pz[i] = Z[i] + TX[i] * w;
   }
   return Float32Array.from(o);
 }
