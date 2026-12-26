@@ -71,10 +71,10 @@ export class Car {
     // a held flick the other way links into the next slide; straightening, lifting off or braking ends it
     this._held = steerIn * this._held > 0 || !this._held ? Math.abs(steerIn) > .25 ? this._held + Math.sign(steerIn) * DT : 0 : 0;      // how long the wheel has been turned one way: feathering the throttle alone must not start a slide
     const jab = this.flick && Math.abs(this._held) > .18 && throttle > .1 && this._lift > .05 && this._lift < .3; this._lift = throttle < .1 && brake < .1 ? this._lift + DT : 0;
-    this._dab = jab ? .2 : brake > .1 && throttle > .3 ? .15 : Math.max(0, this._dab - DT);       // a dab just before turning in counts too
+    this._dab = jab ? .2 : brake <= .1 && this._foot > 0 && this._foot < .25 && throttle > .3 ? .15 : Math.max(0, this._dab - DT);       // a dab counts as the brake comes off, so a brake held down never starts a slide; just before turning in counts too
     if (!back && throttle > .3 && this._dab && Math.abs(steerIn) > .25 && !this._side) this._tap = .3; else this._tap = Math.max(0, this._tap - DT);
     if (!this._side && !back && u > 11 && Math.abs(steerIn) > .25 && (hand > .5 || this._tap)) { this._side = Math.sign(steerIn); this._out = this._flip = 0; this._hv += 1.1; }
-    const into = st * this._side; this._foot = inp.brake > .1 ? this._foot + DT : 0; if ((this._tap || this._side && throttle > .3) && this._foot < .25) brake = 0;      // a dab only starts the slide; a brake that is held still brakes
+    const into = st * this._side; this._foot = inp.brake > .1 ? throttle > .3 ? this._foot + DT : 9 : 0; if ((this._tap || this._side && throttle > .3) && this._foot < .25) brake = 0;      // _foot: how long the brake has been down on the throttle; held, it brakes even in a slide
     if (this._side) {
       this._out = u < 8 || inp.brake > .3 && throttle < .3 ? this._out + DT * 2 : throttle < .1 && !hand || into < .1 && into > -.35 && !hand ? this._out + DT : 0; if (this._out > .3) this._side = 0;
       this._flip = into < -.35 ? this._flip + DT : 0; if (this._side && this._flip > .24) { this._side *= -1; this._flip = 0; this._hv += .9; }
@@ -95,7 +95,7 @@ export class Car {
     if (D > 0) {                                                                       // sliding tyres hold less, and what the bend takes the engine cannot use; the slide itself scrubs speed off
       const bend = grip * (lean > 0 ? .6 + .26 * lean : .6 + .8 * lean); swing = -side * bend / Math.max(V, 8);
       let run = Math.min(engine, Math.sqrt((.93 * grip) ** 2 - bend * bend)) * Math.cos(slip) - .3 * grip * Math.abs(Math.sin(slip));
-      run += Math.min(0, grip * (.32 - .56 * lean + (this.nitro ? .35 : 0)) - run) * clamp((V - 12) / 5, 0, 1);      // the harder into the slide, the more the tyres scrub: above 60 km/h full lock sheds speed, half lock holds it
+      run += Math.min(0, grip * (.32 - .56 * lean + (this.nitro ? .4 : 0)) - run) * clamp((V - 12) / 5, 0, 1);      // the harder into the slide, the more the tyres scrub: above 60 km/h full lock sheds speed, half lock holds it
       push += (run - push) * D;
     }
     const a = push * (back ? -1 : 1) - Math.sign(u) * moving * (AIR * s.cda * u * u / s.mass * (1 - .4 * this.wake) + ROLL + along * Math.min(brake, left) * .97 + (D < .1 ? hand * along * left * .4 * (1 - brake) : 0) + (throttle < .05 && !brake ? 1.1 : 0));
