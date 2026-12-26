@@ -8,10 +8,10 @@ export const PARTS = [
 export const LEVELS = 3, PRICE = [800, 1800, 3600];
 // Difficulty: pace scales each rival's PACE, up is the rivals' part levels, pay scales the prize. Tune the game here.
 export const DIFFS = [
-  { id: 'easy', name: 'Easy', pace: .84, up: [0, 0, 0, 0], pay: .6, about: 'Gentle rivals in standard cars' },
-  { id: 'medium', name: 'Medium', pace: .93, up: [0, 0, 0, 0], pay: 1, about: 'Quick rivals in standard cars' },
-  { id: 'hard', name: 'Hard', pace: 1, up: [1, 1, 1, 1], pay: 1.5, about: 'Fast rivals in tuned cars' },
-  { id: 'insane', name: 'Insane', pace: 1.06, up: [3, 3, 3, 3], pay: 2.2, about: 'Flat-out rivals in fully tuned cars' },
+  { id: 'easy', name: 'Easy', pace: .76, up: [0, 0, 0, 0], pay: .6, about: 'Gentle rivals in standard cars' },
+  { id: 'medium', name: 'Medium', pace: .875, up: [0, 0, 0, 0], pay: 1, about: 'Quick rivals in standard cars' },
+  { id: 'hard', name: 'Hard', pace: .91, up: [1, 1, 1, 1], pay: 1.5, about: 'Fast rivals in tuned cars' },
+  { id: 'insane', name: 'Insane', pace: .94, up: [3, 3, 3, 3], pay: 2.2, about: 'The fastest rivals, in fully tuned cars' },
 ];
 /** Anything unknown, from storage or a stranger, is Medium. */
 export const diffOf = id => DIFFS.find(d => d.id === id) ?? DIFFS[1];
