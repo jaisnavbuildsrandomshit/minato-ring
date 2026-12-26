@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Car, SPECS, DT, hitWalls, hitCars, wakeOf, gripAt } from '../src/physics.js';
+import { Car, SPECS, DT, hitWalls, hitCars, wakeOf, gripAt, setRoad } from '../src/physics.js';
 import { Driver, line } from '../src/ai.js';
 import { HALF, track, at, locate } from '../src/track.js';
 
@@ -22,31 +22,52 @@ test('steering sign: +1 turns right (yaw falls, lat rises)', () => {
   assert.ok(car.yaw < yaw - .4); assert.ok(locate(car.x, car.z).lat > lat + 1);
 });
 
-test('acceleration, top speed, brakes and reverse', () => {
+// Targets come from published road tests of cars like these (Comet has the power for its weight of a LaFerrari): 911 Turbo S 100-0 in 30.0 m, McLaren 570S 32.2 m, 720S 200-0 in 115 m, 911 GT3 1.12 g, GT3 RS 400 m in 10.7 s.
+const stopFrom = (spec, kmh) => { const c = rolling(spec, kmh / 3.6); c.input.brake = 1; let n = 0; while (c.speed > .3 && n++ < 9999) c.step(); return c.z; };
+const corner = (spec, kmh, input = { throttle: .3 }) => { const c = rolling(spec, kmh / 3.6); run(c, .5, { steer: 1, ...input }); return Math.abs(c.yawRate) * pace(c) / 9.81; };
+test('road test: acceleration, top speed, brakes and reverse match real cars', () => {
   for (const [id, spec] of cars) {
-    const car = new Car(spec); let t100 = 0, t200 = 0; car.input.throttle = 1;
-    for (let i = 1; i <= 40 * HZ; i++) { car.step(); if (!t100 && car.speed >= 100 / 3.6) t100 = i * DT; if (!t200 && car.speed >= 200 / 3.6) t200 = i * DT; }
-    const top = car.speed * 3.6, stop = rolling(spec, 100 / 3.6); run(stop, .01, { brake: 1 }); let n = 0; while (stop.speed > .3 && n++ < 9999) stop.step();
-    console.log(`${id}: 0-100 ${t100.toFixed(2)} s, 0-200 ${t200.toFixed(1)} s, top ${top.toFixed(0)} km/h, 100-0 in ${stop.z.toFixed(0)} m`);
-    assert.ok(t100 > 1.8 && t100 < 2.9, id); assert.ok(top > 255 && top < 320, id); assert.ok(stop.z < 20, id); assert.ok(Math.abs(car.x) < 1e-6 && Math.abs(car.yaw) < 1e-9, `${id} runs straight`);
-    run(stop, 2, { brake: 1 }); assert.ok(stop.speed < -5, `${id} reverses`); run(stop, 2, { brake: 0, throttle: 1 }); assert.ok(stop.speed > 5, `${id} drives off again`);
+    const car = new Car(spec); let t100 = 0, t200 = 0, t400 = 0; car.input.throttle = 1;
+    for (let i = 1; i <= 90 * HZ; i++) { car.step(); if (!t100 && car.speed >= 100 / 3.6) t100 = i * DT; if (!t200 && car.speed >= 200 / 3.6) t200 = i * DT; if (!t400 && car.z >= 402) t400 = i * DT; }
+    const top = car.speed * 3.6, a = stopFrom(spec, 100), b = stopFrom(spec, 200), g = corner(spec, 70), g2 = corner(spec, 200);
+    console.log(`${id}: 0-100 ${t100.toFixed(2)} s, 0-200 ${t200.toFixed(1)} s, 400 m ${t400.toFixed(1)} s, top ${top.toFixed(0)} km/h, stops from 100 in ${a.toFixed(0)} m, from 200 in ${b.toFixed(0)} m, corners at ${g.toFixed(2)} g, ${g2.toFixed(2)} g at 200`);
+    assert.ok(t100 > 2.3 && t100 < 3.7, id); assert.ok(t200 > 6.2 && t200 < 11.5, id); assert.ok(t400 > 9.4 && t400 < 11.8, id); assert.ok(top > 290 && top < 350, id);
+    assert.ok(a > 28 && a < 37, `${id} ${a}`); assert.ok(b > 98 && b < 138, `${id} ${b}`); assert.ok(g > .95 && g < 1.3, `${id} ${g}`); assert.ok(g2 > g && g2 < 1.75, `${id} ${g2}`);
+    assert.ok(Math.abs(car.x) < 1e-6 && Math.abs(car.yaw) < 1e-9, `${id} runs straight`);
+    const c = new Car(spec); run(c, 3, { brake: 1 }); assert.ok(c.speed < -5 && c.speed > -15, `${id} reverses`); run(c, 3, { brake: 0, throttle: 1 }); assert.ok(c.speed > 5, `${id} drives off again`);
   }
 });
 
-test('steering bites at once, holds a steady line and straightens without a wobble', () => {
+test('one tyre does everything: braking and power both take grip from cornering, and no mix beats the limit', () => {
+  for (const [id, spec] of cars) for (const v of [60, 110, 180]) {
+    const free = corner(spec, v, { throttle: 0 }), braked = corner(spec, v, { throttle: 0, brake: 1 }); assert.ok(braked < free * .85, `${id} ${v}: ${braked} ${free}`); if (v < 100) assert.ok(corner(spec, v, { throttle: 1 }) < free * .97, `${id} ${v}: power pushes wide`);
+    for (const [steer, throttle, brake, handbrake] of [[1, 0, 1, 0], [1, 1, 0, 0], [.6, 0, 1, 0], [1, 1, 0, 1], [0, 0, 1, 0]]) {
+      const c = rolling(spec, v / 3.6); Object.assign(c.input, { steer, throttle, brake, handbrake }); let most = 0;
+      for (let i = 0; i < 1.5 * HZ && pace(c) > 6; i++) { const x = c.vx, z = c.vz, lim = 1.15 * gripAt(spec, pace(c)) + .5 * pace(c) ** 2 / spec.mass * 1.3 + .4; c.step(); most = Math.max(most, Math.hypot(c.vx - x, c.vz - z) / DT / lim); }
+      assert.ok(most < 1.02, `${id} ${v} ${steer}/${throttle}/${brake}/${handbrake}: ${most.toFixed(2)} of the tyres`);
+    }
+  }
+});
+
+test('rain: a wet road stops longer and corners slower', () => {
+  const s = SPECS.kestrel, a = stopFrom(s, 100), g = corner(s, 70); setRoad(.8); const b = stopFrom(s, 100), h = corner(s, 70); setRoad(1); assert.ok(b > a * 1.18 && b < a * 1.35, `${a} ${b}`); assert.ok(h < g * .85, `${g} ${h}`);
+});
+
+test('steering answers quickly, holds a steady line and straightens without a wobble', () => {
   for (const [id, spec] of cars) for (const v of [15, 30, 45, 65]) for (const side of [1, -1]) {
-    const c = rolling(spec, v), at = `${id} ${v} ${side}`; run(c, .36, { steer: side, throttle: .7 }); assert.ok(-side * c.yawRate > .7 * c.maxTurn, `${at}: slow to turn, ${c.yawRate} of ${c.maxTurn}`);
-    run(c, .75, {}); const g = Math.abs(c.yawRate) * pace(c) / 9.81; assert.ok(g > (v < 20 ? 1.8 : 2) && g < 4.8, `${at}: ${g.toFixed(1)} g`); assert.ok(Math.abs(slip(c)) < 9, `${at}: slides ${slip(c)}`); assert.ok(pace(c) > v * .85, `${at}: scrubs to ${pace(c)}`);
-    run(c, .3, { steer: 0 }); let worst = 0; for (let i = 0; i < HZ; i++) { c.step(); worst = Math.max(worst, Math.abs(c.yawRate)); } assert.ok(worst < .06, `${at}: wobble ${worst}`);
+    const c = rolling(spec, v), at = `${id} ${v} ${side}`; run(c, .5, { steer: side, throttle: .4 }); assert.ok(-side * c.yawRate > .75 * c.maxTurn, `${at}: slow to turn, ${c.yawRate} of ${c.maxTurn}`);
+    run(c, .75, {}); assert.ok(Math.abs(slip(c)) < 9, `${at}: slides ${slip(c)}`); assert.ok(pace(c) > v * .85, `${at}: scrubs to ${pace(c)}`);
+    run(c, .5, { steer: 0 }); let worst = 0; for (let i = 0; i < HZ; i++) { c.step(); worst = Math.max(worst, Math.abs(c.yawRate)); } assert.ok(worst < .06, `${at}: wobble ${worst}`);
   }
 });
 
-test('hands off, the car follows the road; hands on, the driver decides', () => {
-  const a = rolling(SPECS.kestrel, 30), b = rolling(SPECS.kestrel, 30); a.guide = .2; run(a, .5, { throttle: .5 }); assert.ok(a.yaw < -.1); b.guide = .2; run(b, .5, { throttle: .5, steer: -1 }); assert.ok(b.yaw > .3);
+test('hands off, the car keeps its lane on a straight; bends are the driver\'s job', () => {
+  const a = rolling(SPECS.kestrel, 30), b = rolling(SPECS.kestrel, 30); a.guide = .1; run(a, .7, { throttle: .5 }); assert.ok(a.yaw < -.03); b.guide = .2; run(b, .8, { throttle: .3, steer: -1 }); assert.ok(b.yaw > .15);
+  const c = rolling(SPECS.kestrel, 40); c.guide = 9; run(c, .8, { throttle: .5 }); assert.ok(Math.abs(c.yawRate) * pace(c) < .4 * gripAt(c.spec, 40), 'never steers a bend by itself');
 });
 
 test('a hard knock never leaves the car spinning', () => {
-  for (const [id, spec] of cars) for (const kick of [4, -6]) { const c = rolling(spec, 35); c.yaw = Math.sign(kick) * 1.2; c.yawRate = kick; run(c, 1.6, { throttle: 1 }); assert.ok(Math.abs(slip(c)) < 6 && Math.abs(c.yawRate) < .3, `${id}: ${slip(c)} ${c.yawRate}`); }
+  for (const [id, spec] of cars) for (const kick of [4, -6]) { const c = rolling(spec, 35); c.yaw = Math.sign(kick) * 1.2; c.yawRate = kick; run(c, 4, { throttle: .4 }); assert.ok(Math.abs(slip(c)) < 6 && Math.abs(c.yawRate) < .3, `${id}: ${slip(c)} ${c.yawRate}`); }
 });
 
 test('drift: a throttle tap, a brake tap or the drift key starts it, steering sets the angle, letting go ends it', () => {
@@ -54,8 +75,8 @@ test('drift: a throttle tap, a brake tap or the drift key starts it, steering se
   for (const [id, spec] of cars) for (const v of [18, 30, 50]) for (const side of [1, -1]) for (const how in enter) {
     const [on, off] = enter[how], at = `${id} ${v} ${side} ${how}`, start = () => { const c = rolling(spec, v); run(c, .1, { steer: side, throttle: 1 }); run(c, .12, on); run(c, 1, off); return c; }, turned = c => -side * Math.atan2(c.vx, c.vz);
     const car = start(); assert.ok(car.drift > .95, `${at}: no drift`);
-    const held = Math.abs(slip(car)); assert.ok(held > 24 && held < 54, `${at}: angle ${held}`); run(car, 1.4, {}); assert.ok(Math.abs(Math.abs(slip(car)) - held) < 9, `${at}: angle wanders to ${slip(car)}`); assert.ok(pace(car) > v * .93, `${at}: keeps speed, ${pace(car)}`);
-    const grip = rolling(spec, v), slid = rolling(spec, v); run(grip, 1.5, { steer: side, throttle: 1 }); run(slid, .1, { steer: side, throttle: 1 }); run(slid, .12, on); run(slid, 1.28, off); if (v > 20) assert.ok(turned(slid) > turned(grip) * 1.05, `${at}: turns ${turned(slid)} against ${turned(grip)}`);
+    const held = Math.abs(slip(car)); assert.ok(held > 24 && held < 54, `${at}: angle ${held}`); run(car, 1.4, {}); assert.ok(Math.abs(Math.abs(slip(car)) - held) < 9, `${at}: angle wanders to ${slip(car)}`); assert.ok(pace(car) > v * .68 && pace(car) < Math.max(v * 1.1, v + 6), `${at}: speed ${v} to ${pace(car)}`);
+    const grip = rolling(spec, v), slid = rolling(spec, v); run(grip, 1.5, { steer: side, throttle: 1 }); run(slid, .1, { steer: side, throttle: 1 }); run(slid, .12, on); run(slid, 1.28, off); if (v > 20) assert.ok(turned(slid) > turned(grip) * .8 && turned(slid) < turned(grip) * 1.25, `${at}: turns ${turned(slid)} against ${turned(grip)}`);
     const small = start(); run(small, 1, { steer: side * .3 }); assert.ok(Math.abs(slip(small)) < held - 8 && small.drift > .9, `${at}: part steer ${slip(small)}`);
     for (const out of [{ steer: 0 }, { throttle: 0, steer: 0 }]) { const c = start(); run(c, 1.1, out); assert.ok(c.drift < .1 && Math.abs(slip(c)) < 8, `${at}: leaves with ${JSON.stringify(out)} at ${slip(c)}`); }
   }
@@ -68,23 +89,20 @@ test('drift: a held flick the other way swings the car straight into the next sl
   for (const [id, spec] of cars) for (const v of [20, 32, 48]) for (const side of [1, -1]) {
     const c = rolling(spec, v); run(c, .1, { steer: side, throttle: 1 }); run(c, .1, { handbrake: 1 }); run(c, .9, { handbrake: 0 }); const first = slip(c); let least = 1;
     c.input.steer = -side; for (let i = 0; i < 1.3 * HZ; i++) { c.step(); least = Math.min(least, c.drift); }
-    assert.ok(least > .9 && first * slip(c) < 0 && Math.abs(slip(c)) > 24, `${id} ${v} ${side}: from ${first} to ${slip(c)}, drift ${least}`); assert.ok(pace(c) > v * .9, `${id}: ${pace(c)}`);
+    assert.ok(least > .9 && first * slip(c) < 0 && Math.abs(slip(c)) > 24, `${id} ${v} ${side}: from ${first} to ${slip(c)}, drift ${least}`); assert.ok(pace(c) > v * .68, `${id}: ${pace(c)}`);
   }
 });
 
-test('weight: braking into a bend turns the car harder, and it answers slower at high speed', () => {
-  for (const [id, spec] of cars) {
-    const turn = brake => { const c = rolling(spec, 40); run(c, .5, { steer: 1, throttle: brake ? 0 : .6, brake }); return -c.yawRate * c.speed / gripAt(spec, c.speed); }; assert.ok(turn(.5) > turn(0) * 1.04, `${id}: ${turn(.5)} ${turn(0)}`);
-    const lag = v => { const c = rolling(spec, v); let n = 0; Object.assign(c.input, { steer: 1, throttle: .7 }); while (-c.yawRate < .7 * c.maxTurn && n++ < HZ) c.step(); return n * DT; }; assert.ok(lag(70) > lag(18) + .02 && lag(70) < .36, `${id}: ${lag(18)} ${lag(70)}`);
-  }
+test('weight: the car answers slower at high speed', () => {
+  for (const [id, spec] of cars) { const lag = v => { const c = rolling(spec, v); let n = 0; Object.assign(c.input, { steer: 1, throttle: .3 }); while (-c.yawRate < .7 * c.maxTurn && n++ < HZ) c.step(); return n * DT; }; assert.ok(lag(70) > lag(18) + .02 && lag(70) < .5, `${id}: ${lag(18)} ${lag(70)}`); }
 });
 
 test('nitro burns while the button is held, and drifting or a rival\'s wake fills it again', () => {
   const c = rolling(SPECS.kestrel, 40), plain = rolling(SPECS.kestrel, 40); run(plain, 1.5, { throttle: 1 }); run(c, 1.5, { throttle: 1, boost: 1 });
-  assert.ok(c.speed > plain.speed + 6 && c.nitro === 1 && c.boost < .75, `${plain.speed} ${c.speed}`); run(c, .1, { boost: 0 }); assert.equal(c.nitro, 0); const left = c.boost; run(c, 1, {}); assert.ok(c.boost < left + .06);
+  assert.ok(c.speed > plain.speed + 2.5 && c.speed < plain.speed + 9 && c.nitro === 1 && c.boost < .75, `${plain.speed} ${c.speed}`); run(c, .1, { boost: 0 }); assert.equal(c.nitro, 0); const left = c.boost; run(c, 1, {}); assert.ok(c.boost < left + .06);
   run(c, 9, { boost: 1 }); assert.ok(c.boost < .05 && !c.nitro, 'the tank runs dry'); c.x = c.z = c.yaw = c.vx = 0; c.vz = c.speed = 30; run(c, .1, { boost: 0, steer: 1 }); run(c, .1, { handbrake: 1 }); run(c, 2, { handbrake: 0 }); assert.ok(c.boost > .35, `drift fills ${c.boost}`);
   const lead = rolling(SPECS.mako, 50), chase = rolling(SPECS.mako, 50), alone = rolling(SPECS.mako, 50); lead.z = 12; for (const k of [lead, chase, alone]) { k.input.throttle = 1; k.boost = 0; }
-  for (let i = 0; i < 2 * HZ; i++) { lead.speed = lead.vz = 50; lead.z += 50 * DT; chase.wake = wakeOf(chase, [lead, chase]); chase.step(); alone.step(); } assert.ok(chase.speed > alone.speed + .5 && chase.boost > alone.boost + .08, `${chase.speed} ${alone.speed} ${chase.boost}`); assert.equal(wakeOf(lead, [lead, chase]), 0);
+  for (let i = 0; i < 2 * HZ; i++) { lead.speed = lead.vz = 50; lead.z += 50 * DT; chase.wake = wakeOf(chase, [lead, chase]); chase.step(); alone.step(); } assert.ok(chase.speed > alone.speed + .3 && chase.boost > alone.boost + .08, `${chase.speed} ${alone.speed} ${chase.boost}`); assert.equal(wakeOf(lead, [lead, chase]), 0);
 });
 
 test('a car at rest stays at rest', () => {
@@ -124,7 +142,7 @@ test('walls: grazing slides on, square hit stops, nothing gets through', () => {
     return { impact, speed: Math.hypot(car.vx, car.vz) };
   };
   const graze = hit(.12, 40), square = hit(Math.PI / 2, 40), fast = hit(Math.PI / 2, 110);
-  assert.ok(graze.impact > 0 && graze.speed > 37, `graze ${graze.speed}`);
+  assert.ok(graze.impact > 0 && graze.speed > 33, `graze ${graze.speed}`);
   assert.ok(square.impact > 30 && square.speed < 12, `square ${square.speed}`);
   assert.ok(fast.speed < 25);
 });
@@ -178,7 +196,7 @@ const ai = (opts, field) => car => { const d = new Driver(car, opts); let tick =
 
 test('each car laps twice on its own', () => {
   for (const [id, spec] of cars) {
-    const [e] = race([entry(spec, 6, 0, ai({ skill: 1, seed: 2 }))], 2, 220);
+    const [e] = race([entry(spec, 6, 0, ai({ skill: 1, seed: 2 }))], 2, 300);
     console.log(`${id}: laps ${e.times.map(t => t.toFixed(1)).join(' s, ')} s, hard wall hits ${e.knocks}`);
     assert.equal(e.times.length, 2);
     assert.ok(e.knocks <= 2);
@@ -190,7 +208,7 @@ test('six cars race and all finish a lap', () => {
   const grid = [];
   for (let i = 0; i < 6; i++) grid.push(entry(cars[i % 3][1], 8 + 7 * (i >> 1), i % 2 ? 3 : -3, ai({ skill: .5 + i * .1, seed: i + 1 }, () => field)));
   field.push(...grid.map(e => e.car));
-  race(grid, 1, 200);
+  race(grid, 1, 240);
   console.log(`grid laps: ${grid.map(e => e.times[0]?.toFixed(1)).join(', ')} s`);
   for (const e of grid) assert.equal(e.times.length, 1);
 });
@@ -229,7 +247,7 @@ test('keyboard bang-bang steering completes a clean lap', () => {
           throttle: +(v < target), brake: +(v > target + 1.5),
         });
       };
-    })], 1, 150);
+    })], 1, 200);
     console.log(`${id} keyboard lap: ${e.times[0]?.toFixed(1)} s, hard wall hits ${e.knocks}, wall contacts of any strength ${e.scrapes}`);
     assert.equal(e.times.length, 1);
     assert.equal(e.knocks, 0);

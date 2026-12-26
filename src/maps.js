@@ -12,6 +12,8 @@ export const MOOD = {
   fog: { id: 'fog', name: 'Harbour fog', sun: [1.2, .5, [.5, .7, .9]], fog: [.022, .034, .046], fogD: 2.4, amb: [3, 3.4, 3.6], sky: [.014, .022, .032], glow: [.8, .9, 1.1], cloud: [.06, .08, .1], wet: .9, rain: .25, exposure: 1.45 },
   smog: { id: 'smog', name: 'Neon smog', sun: [5.6, .5, [.8, .25, .9]], fog: [.036, .012, .044], fogD: 1.5, amb: [3, 1.9, 3.6], sky: [.030, .006, .045], glow: [1.8, .8, 2.2], cloud: [.12, .04, .15], wet: .8, rain: 0 },
 };
+/** How much grip the road of a map has: 1 dry, .8 in rain, less in a storm. */
+export const gripOf = m => 1 - .2 * Math.min(1.3, m.mood.rain);
 // tall: share of towers; low and high: height ranges; styles: facades of the low blocks; cool: lamp colour split (-1 all white, 1 all sodium); ads: neon density; flags: lantern strings; trees: share of planting spots with a tree
 const DISTRICT = {
   mixed: { tall: .38, high: [55, 150], low: [13, 34], styles: [0, 0, 2, 2, 3, 4], cool: .1, ads: 1, flags: 110, trees: .42 },
