@@ -18,7 +18,7 @@ test('messages from other players are cleaned', () => {
   assert.equal(cleanState([1, 2, 3, 4, 5, 6, NaN, 0]), null); assert.equal(cleanState('x'), null); assert.equal(cleanState([1]), null);
   assert.deepEqual(cleanState([9e9, 0, 0, 900, 0, 99, 4, 255]), [2000, 0, 0, 120, 0, 7, .7, 7]);
   const p = cleanPlayer({ name: 'a\u202e\n<b>' + 'x'.repeat(99), car: '__proto__', paint: 77, up: [4] }, 'id'); assert.ok(p.name.length <= 16 && !/[\n\u202e]/.test(p.name)); assert.equal(p.car, 'kestrel'); assert.equal(p.paint, 0);
-  assert.equal(cleanName({}), ''); assert.deepEqual(cleanRace({ map: 'nope', laps: 900, rev: 1 }), { map: 'minato', laps: 3, rev: false }); assert.equal(cleanCode(' ab-c12z '), 'ABC12');
+  assert.equal(cleanName({}), ''); assert.deepEqual(cleanRace({ map: 'nope', laps: 900, rev: 1 }), { map: 'minato', laps: 3, rev: false, diff: 'medium' }); assert.equal(cleanCode(' ab-c12z '), 'ABC12');
 });
 test('a fully upgraded car is quicker, boosts longer and still drifts under control', () => {
   for (const [id, spec] of Object.entries(SPECS)) {

@@ -56,6 +56,11 @@
 .hud .seg label { flex: auto; }
 .hud .seg span { --d: 4px; text-align: center; padding: .55em .5em; font-weight: 600; margin-bottom: 4px; }
 .hud .seg input:checked + span { --face: var(--glow); color: var(--night); }
+/* four words need the whole width, so this legend sits above its blocks */
+.hud .seg.diff { display: grid; grid-template-columns: repeat(4, auto); }
+.hud .seg.diff legend { grid-column: 1 / -1; width: 100%; margin: 0 0 2px; }
+.hud .seg.diff span { padding-inline: .15em; }
+.hud .seg.diff p { grid-column: 1 / -1; color: var(--dim); font-size: max(13px, .95em); line-height: 1.2; }
 
 /* garage: the car is the hero, so the two columns keep to the edges */
 .hud .garage { display: contents; }
@@ -309,6 +314,14 @@
   .hud .cards span { height: 9em; }
   .hud .count b { font-size: 44vh; }
 }
+
+/* no height to spare, so the explaining line goes */
+@media (max-height: 560px) and (orientation: landscape), (max-height: 700px) and (orientation: portrait) {
+  .hud .seg.diff p { display: none; }
+}
+
+/* small upright phones: the stat bars would run up under the car's name */
+@media (max-height: 700px) and (orientation: portrait) and (max-width: 640px) { .hud .menu .stats { display: none; } }
 
 /* touch: thumbs own the lower corners, so the dash moves to the middle and the map up under the place */
 .hud.touch .dash { right: auto; left: 50%; margin-left: calc(clamp(180px, 34vmin, 320px) / -2); width: clamp(180px, 34vmin, 320px); }

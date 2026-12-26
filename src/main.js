@@ -11,7 +11,7 @@ import { NCARS } from './shaders.js';
 import { loadCar, CarModel } from './cars.js';
 import { Car, SPECS, DT, hitWalls, hitCars, wakeOf, setRoad } from './physics.js';
 import { Driver, learn, brakeCue } from './ai.js';
-import { save, keep, buy, levelsOf, tune, prize } from './upgrades.js';
+import { save, keep, buy, levelsOf, tune, prize, diffOf, PACE } from './upgrades.js';
 import { Room } from './net.js';
 import { Hud, PAINTS } from './hud.js';
 import { Audio } from './audio.js';
@@ -19,7 +19,7 @@ import { Audio } from './audio.js';
 const $ = id => document.getElementById(id), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), ease = (dt, k) => 1 - Math.exp(-dt * k);
 const fail = m => { $('fail').style.display = 'grid'; $('fail').textContent = m; $('ui').style.display = 'none'; };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const GRID = ['ronin', 'comet', 'vanta', 'mako', 'dune'], NAMES = ['R. Okabe', 'Lindqvist', 'M. Adeyemi', 'Sato J.', 'Varga', 'Ilves'], PACE = [.95, .91, .87, .83, .79];   // share of the racing-line speed each rival dares
+const GRID = ['ronin', 'comet', 'vanta', 'mako', 'dune'], NAMES = ['R. Okabe', 'Lindqvist', 'M. Adeyemi', 'Sato J.', 'Varga', 'Ilves'];
 
 const audio = new Audio(), cam = new THREE.PerspectiveCamera(58, 1, .15, 3000), keys = new Set();
 let R, hud, mode = 'loading', cars = [], hero, race = null, pick = { id: 'kestrel', paint: 0 }, view = 0, autoQ = true, time = 0, orbit = 0, shake = 0, puffs = [], fade = 0, place = {};
@@ -47,21 +47,21 @@ async function garage(id = pick.id, paint = pick.paint) {
   clearCars(); cars = [c]; hero = c; R.cubeReady = false; for (let i = 0; i < 120; i++) c.body.step();
 }
 /** seats: online only, the grid the host drew up: [{ id, name, car, paint, up, ai }]. */
-async function startRace({ car = pick.id, laps = 3, quality, map = place.id, rev = place.rev, seats } = {}) {
+async function startRace({ car = pick.id, laps = 3, quality, map = place.id, rev = place.rev, diff = hud.sel.diff, seats } = {}) {
   const n = ++turn; audio.unlock(); mode = 'busy'; await hud.cover('race', map); if (n !== turn) return; if (quality) setQuality(quality); job++; await loadMap(map, rev); mode = 'busy'; pick.id = car; const grid = [], mine = seats ? seats.findIndex(p => p.id === room.id) : NCARS - 1;
-  for (let i = 0; i < NCARS; i++) { const p = seats?.[i] ?? (i === mine ? { car, paint: pick.paint, up: levelsOf(car) } : { car: GRID[i], paint: (pick.paint + 1 + i % 4) % PAINTS.length }); grid.push(Object.assign(await makeCar(p.car, p.paint, track.length - 9 - i * 9, i % 2 ? 3 : -3, i === mine, p.up), { seat: i, id: p.id, human: !!seats && !p.ai, name: i === mine ? 'You' : seats ? p.name : NAMES[i] })); }
+  for (let i = 0; i < NCARS; i++) { const p = seats?.[i] ?? (i === mine ? { car, paint: pick.paint, up: levelsOf(car) } : { car: GRID[i], paint: (pick.paint + 1 + i % 4) % PAINTS.length, up: diffOf(diff).up }); grid.push(Object.assign(await makeCar(p.car, p.paint, track.length - 9 - i * 9, i % 2 ? 3 : -3, i === mine, p.up), { seat: i, id: p.id, human: !!seats && !p.ai, name: i === mine ? 'You' : seats ? p.name : NAMES[i] })); }
   clearCars(); cars = grid; hero = cars[mine];
-  cars.forEach((c, i) => { c.driver = null; if (c !== hero && seats && (c.human || !room.hosting)) c.remote = [c.body.x, c.body.z, c.body.yaw, 0, 0, 0, 0, 0]; else if (c !== hero) hire(c); const q = locate(c.body.x, c.body.z); c.hint = q.i; c.s = q.s; c.prog = q.s - track.length; });
-  race = { laps, map, rev, t: -3.6, shown: 9, results: [], wrong: 0, style: 0, slide: 0, calm: 0, online: !!seats, hold: !!seats }; $('ui').firstChild.classList.toggle('net', !!seats); mode = 'race'; view = 0; R.cubeReady = false; camReady = false; hud.screen('race'); audio.resume();
+  cars.forEach((c, i) => { c.driver = null; if (c !== hero && seats && (c.human || !room.hosting)) c.remote = [c.body.x, c.body.z, c.body.yaw, 0, 0, 0, 0, 0]; else if (c !== hero) hire(c, diff); const q = locate(c.body.x, c.body.z); c.hint = q.i; c.s = q.s; c.prog = q.s - track.length; });
+  race = { laps, map, rev, diff, t: -3.6, shown: 9, results: [], wrong: 0, style: 0, slide: 0, calm: 0, online: !!seats, hold: !!seats }; $('ui').firstChild.classList.toggle('net', !!seats); mode = 'race'; view = 0; R.cubeReady = false; camReady = false; hud.screen('race'); audio.resume();
 }
-const hire = c => { c.remote = null; c.human = false; c.driver = new Driver(c.body, { seed: 11 + c.seat * 7 }); c.driver.pace = PACE[c.seat % PACE.length]; };
+const hire = (c, diff = race.diff) => { c.remote = null; c.human = false; c.driver = new Driver(c.body, { seed: 11 + c.seat * 7 }); c.driver.pace = PACE[c.seat % PACE.length] * diffOf(diff).pace; };
 const toMenu = async (screen = 'menu') => { rememberAuto(); if (race?.online && room) { if (room.hosting) { room.waiting = null; room.all({ t: 'end' }); room.set({ busy: false }); } else room.send({ t: 'quit' }); } const n = ++turn; if (race) { mode = 'busy'; await hud.cover('back'); if (n !== turn) return; } mode = 'menu'; race = null; hero = null; hud.parts(); hud.screen(screen); await garage(); };
-const ended = () => race?.online || room ? toMenu('online') : startRace({ laps: race?.laps });
+const ended = () => race?.online || room ? toMenu('online') : startRace({ laps: race?.laps, diff: race?.diff });
 function pause(on) { if (on && mode === 'race') { mode = 'paused'; hud.screen('paused'); if (race.online) keys.clear(); else audio.suspend(); } else if (!on && mode === 'paused') { mode = 'race'; hud.screen('race'); audio.resume(); } }
 
 // ---------- online ----------
 let room = null; addEventListener('pagehide', () => { leaveRoom(); if (race) rememberAuto(); });
-const me = () => ({ name: save.name || 'Player', car: pick.id, paint: pick.paint, up: levelsOf(pick.id) }), terms = () => ({ map: hud.sel.map, rev: hud.sel.rev, laps: hud.sel.laps });
+const me = () => ({ name: save.name || 'Player', car: pick.id, paint: pick.paint, up: levelsOf(pick.id) }), terms = () => ({ map: hud.sel.map, rev: hud.sel.rev, laps: hud.sel.laps, diff: hud.sel.diff });
 const showRoom = note => hud.room(room && { code: room.code, hosting: room.hosting, players: room.players, me: room.id, race: room.race, busy: room.busy }, note);
 const wireOn = {
   room: () => showRoom(),
@@ -80,7 +80,7 @@ async function enter(name, go, wait) {
 }
 function leaveRoom() { room?.leave(); room = null; showRoom(); }
 function startRoom() {
-  if (!room?.hosting || room.busy) return; const people = room.players.map(p => ({ ...p, ai: false })), used = new Set(people.map(p => p.name)), spare = NAMES.filter(n => !used.has(n)), bots = Array.from({ length: NCARS - people.length }, (_, i) => ({ id: `ai${i}`, name: spare[i] ?? `Rival ${i + 1}`, car: GRID[i % GRID.length], paint: (i + 1) % PAINTS.length, up: [0, 0, 0, 0], ai: true }));
+  if (!room?.hosting || room.busy) return; const people = room.players.map(p => ({ ...p, ai: false })), used = new Set(people.map(p => p.name)), spare = NAMES.filter(n => !used.has(n)), bots = Array.from({ length: NCARS - people.length }, (_, i) => ({ id: `ai${i}`, name: spare[i] ?? `Rival ${i + 1}`, car: GRID[i % GRID.length], paint: (i + 1) % PAINTS.length, up: diffOf(room.race.diff).up, ai: true }));
   const grid = [...bots, ...people.sort(() => Math.random() - .5)]; room.set({ busy: true }); room.waiting = new Set([...room.links.keys(), room.id]); const run = room.run = {}, m = { ...room.race, grid };
   room.all({ t: 'go', ...m }); startRace({ ...m, seats: grid }).then(() => { room?.waiting?.delete(room.id); begin(); }); setTimeout(() => { if (room?.run === run && room.waiting && !room.waiting.has(room.id)) { room.waiting.clear(); begin(); } }, 45000);   // nobody can hold the grid up for ever
 }
@@ -150,11 +150,11 @@ function impact(c, v, other) {
   for (let i = 0; i < Math.min(26, 5 + v * 2); i++) puffs.push({ x: b.x - fz * side * 1.05 + fx * (Math.random() * 4 - 2), y: .4 + Math.random() * .4, z: b.z + fx * side * 1.05 + fz * (Math.random() * 4 - 2), vx: b.vx * .6 + (Math.random() - .5) * 7, vy: 1 + Math.random() * 4, vz: b.vz * .6 + (Math.random() - .5) * 7, r: .04 + Math.random() * .05, g: 0, l: .35 + Math.random() * .4, t: 0, spark: 1, c: Math.random() < .5 ? [1, .5, .12] : [1, .8, .35] });
 }
 function finish() {
-  const n = race.results.filter(c => c.done <= hero.done).length - 1; mode = 'finish'; race.earned = prize(n, race.laps, track.length, race.style); save.credits += race.earned; keep(); hud.garage.credits = save.credits; results(); hud.screen('finish'); audio.beep(n === 0);
+  const n = race.results.filter(c => c.done <= hero.done).length - 1; mode = 'finish'; race.earned = prize(n, race.laps, track.length, race.style, race.diff); save.credits += race.earned; keep(); hud.garage.credits = save.credits; results(); hud.screen('finish'); audio.beep(n === 0);
 }
 function results() {
   race.results.sort((a, b) => a.done - b.done); const rest = cars.filter(c => !c.done).sort((a, b) => b.prog - a.prog), est = c => race.t + (race.laps * track.length - c.prog) / Math.max(20, c.prog / race.t);
-  hud.finish({ earned: race.earned, online: race.online, results: [...race.results.map(c => ({ name: c.name, time: c.done, me: c === hero })), ...rest.map(c => ({ name: c.name, time: est(c), me: false }))], bestLap: hero.best });
+  hud.finish({ earned: race.earned, diff: race.diff, online: race.online, results: [...race.results.map(c => ({ name: c.name, time: c.done, me: c === hero })), ...rest.map(c => ({ name: c.name, time: est(c), me: false }))], bestLap: hero.best });
 }
 
 // ---------- spray, tyre smoke and sparks ----------
