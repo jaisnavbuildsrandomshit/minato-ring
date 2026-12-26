@@ -10,21 +10,21 @@ import semi from './assets/fonts/barlow-condensed/BarlowCondensed-SemiBold.ttf';
 
 // The garage swatches; main should paint the car with PAINTS[paintIndex].hex.
 export const PAINTS = [
-  { name: 'Carmine', hex: '#8e0c1a' },
-  { name: 'Pearl', hex: '#dfe3e6' },
-  { name: 'Graphite', hex: '#34383e' },
-  { name: 'Sodium', hex: '#d8821a' },
-  { name: 'Deep sea', hex: '#10406a' },
+  { name: 'Carmine', hex: '#e01020', trim: '#fff4e8', glow: '#ff3a2a' },
+  { name: 'Pearl', hex: '#f1f4f8', trim: '#ff2d55', glow: '#4fd8ff' },
+  { name: 'Graphite', hex: '#2a2e3b', trim: '#b8ff3d', glow: '#8dff3a' },
+  { name: 'Sodium', hex: '#ff8a08', trim: '#1b1c24', glow: '#ff9a2a' },
+  { name: 'Deep sea', hex: '#0f5cf0', trim: '#ffd62e', glow: '#2ab8ff' },
 ];
 // Power and weight come from SPECS; sprint is the measured 0-100 of the standard car.
 const TIPS = ['Tap the brake while turning on the throttle to swing into a drift.', 'Tap boost, then tap again when the bar turns white for a perfect boost.', 'Double-tap boost with a full bar for the strongest push.', 'Close passes and hard hits on rivals refill your boost.', 'Long drifts are worth credits. Spend them on parts in the garage.'];
 const CARS = [
-  { id: 'kestrel', name: 'Kestrel', sprint: 2.9, text: 'Four driven wheels and manners you can trust over a wet crossing.' },
-  { id: 'vanta', name: 'Vanta', sprint: 4.0, text: 'Light, rear-driven and pinned by its wings until you ask too much of the tail.' },
-  { id: 'mako', name: 'Mako', sprint: 2.7, text: 'A long-roofed heavyweight that would sooner run wide than let go.' },
-  { id: 'ronin', name: 'Ronin', sprint: 4.0, text: 'Rear-driven, wide-hipped, and built to hold the deepest slides here.' },
-  { id: 'comet', name: 'Comet', sprint: 2.6, text: 'A long tail and the most power on the grid. It corners flatter than it drifts.' },
-  { id: 'dune', name: 'Dune', sprint: 2.9, text: 'A lifted rally body on tall tyres that swings into corners on command.' },
+  { id: 'kestrel', name: 'Kestrel', sprint: 2.1, text: 'A low wedge that goes exactly where you point it. Start here.' },
+  { id: 'vanta', name: 'Vanta', sprint: 2.3, text: 'Open cockpit, tall wing and the most grip in fast corners.' },
+  { id: 'mako', name: 'Mako', sprint: 2.2, text: 'A square-shouldered muscle car with a long pull on the straights.' },
+  { id: 'ronin', name: 'Ronin', sprint: 2.3, text: 'The street coupe built to go sideways. It holds the widest drifts.' },
+  { id: 'comet', name: 'Comet', sprint: 1.9, text: 'A long tail, a tall fin and the highest top speed. It would rather grip than slide.' },
+  { id: 'dune', name: 'Dune', sprint: 1.9, text: 'A lifted rally truck that jumps off the line and swings in on command.' },
 ];
 const QUALITY = [['auto', 'Auto'], ['ultra', 'Ultra'], ['high', 'High'], ['medium', 'Medium']];
 const REDLINE = .88;
@@ -122,7 +122,6 @@ const TEMPLATE = () => `
   </div>
   </div>
   <div class="corner"><fieldset class="seg"><legend class="sr">Picture quality</legend>${radios('quality', QUALITY, 'auto')}</fieldset><button class="sound" data-act="mute" aria-pressed="false">Sound on</button></div>
-  <p class="credit">Cars modified from <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> © 2024 Eric Chadwick, Darmstadt Graphics Group, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p>
 </section>
 
 <section class="scr maps" data-scr="maps" aria-label="Maps">
@@ -290,7 +289,7 @@ export class Hud {
     k.drive.textContent = s.drive;
     k.bKw.style.transform = `scaleX(${kw / 900})`;
     k.bKg.style.transform = `scaleX(${s.mass / 2000})`;
-    k.bSprint.style.transform = `scaleX(${sprint / 4.4})`;
+    k.bSprint.style.transform = `scaleX(${sprint / 2.6})`;
     this.parts();
     k.paintName.textContent = PAINTS[this.sel.paint].name;
   }

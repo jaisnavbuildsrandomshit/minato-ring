@@ -23,7 +23,7 @@ test('messages from other players are cleaned', () => {
 test('a fully upgraded car is quicker, boosts longer and still drifts under control', () => {
   for (const [id, spec] of Object.entries(SPECS)) {
     const go = s => { const c = new Car(s); c.input.throttle = 1; let t = 0; while (c.speed < 50 && t < 60) { c.step(); t += DT; } c.input.boost = 1; let burn = 0; do { c.step(); burn += DT; } while (c.nitro && burn < 30); return [t, burn]; };
-    const a = go(spec), b = go(tune(spec, [3, 3, 3, 3])); assert.ok(b[0] < a[0] * .95, `${id} 0-180 ${a[0]} ${b[0]}`); assert.ok(b[1] > a[1] * 1.1, `${id} burn ${a[1]} ${b[1]}`);
+    const a = go(spec), b = go(tune(spec, [3, 3, 3, 3])); assert.ok(b[0] < a[0] * .96, `${id} 0-180 ${a[0]} ${b[0]}`); assert.ok(b[1] > a[1] * 1.1, `${id} burn ${a[1]} ${b[1]}`);
     const c = new Car(tune(spec, [3, 3, 3, 3])); c.vz = 30; c.input.throttle = 1; c.input.steer = 1; let peak = 0; for (let i = 0; i < 1.2 / DT; i++) { c.input.brake = i > .15 / DT && i < .3 / DT ? 1 : 0; c.step(); peak = Math.max(peak, Math.abs(Math.atan2(c.vx * -Math.cos(c.yaw) + c.vz * Math.sin(c.yaw), c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw)))); }
     assert.ok(peak > .35 && peak < 1.2, `${id} drift ${peak * 57.3}`); c.input.steer = 0; for (let i = 0; i < 1.5 / DT; i++) c.step(); assert.ok(Math.abs(c.yawRate) < .3, `${id} still turning ${c.yawRate}`);
   }

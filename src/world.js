@@ -1,6 +1,7 @@
 // Generates the city around the circuit: buildings, signs, street furniture, and every light they emit. Data only, no three.js.
-import { track, at, locate, HALF, WALK } from './track.js';
+import { track, at, locate, wrap, HALF, WALK } from './track.js';
 import { BLADES, FASCIAS, SCREENS, BOARDS, cell } from './signs.js';
+import { PROP, merge } from './props.js';
 
 export const BOUNDS = { x0: -150, z0: -410, x1: 750, z1: 620 };
 const VIADUCT = [0, 0];                       // stretch of the lap that runs under an elevated expressway
@@ -16,15 +17,16 @@ const SHOP = [[1, .72, .42], [1, .8, .55], [.8, .92, 1], [1, .58, .3], [.65, .95
 
 // ---------- occupancy raster: building heights on a 2 m grid, used for placement and for light occlusion ----------
 const G = 2, GX = Math.ceil((BOUNDS.x1 - BOUNDS.x0) / G), GZ = Math.ceil((BOUNDS.z1 - BOUNDS.z0) / G);
-const height = new Float32Array(GX * GZ);
+const height = new Float32Array(GX * GZ), canopy = new Float32Array(GX * GZ);       // canopy: tree tops, which only the sun cares about
 const heightAt = (x, z) => { const i = Math.floor((x - BOUNDS.x0) / G), j = Math.floor((z - BOUNDS.z0) / G); return i < 0 || j < 0 || i >= GX || j >= GZ ? 0 : height[j * GX + i]; };
 
 export function buildWorld(map, reverse = false) {
-  const city = map.city, first = !!map.viaduct && !reverse; seed = map.seed ?? [...map.id].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) | 0, reverse ? 5 : 3); height.fill(0);
+  const city = map.city, leaf = map.leaf ?? 'green', open = map.mood.open ?? 1, first = !!map.viaduct && !reverse; seed = map.seed ?? [...map.id].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) | 0, reverse ? 5 : 3); height.fill(0); canopy.fill(0);
   [VIADUCT[0], VIADUCT[1]] = first ? map.viaduct : (map.via ?? (map.viaduct ? [.44, .55] : [0, 0])).map(v => v * track.length);
   const boxes = [], signs = [], lights = [], roads = [];
   const mesh = { pos: [], nor: [], uv: [], mat: [], col: [], idx: [] };       // merged static geometry
-  // style: 0 flats, 1 curtain glass, 2 brick, 3 industrial panel, 4 tiled office, 10 concrete, 11 metal, 12 shutter, 20 glowing. +.5 = has shopfronts
+  const props = [], prop = (m, x, y, z, yaw) => props.push({ m, x, y, z, yaw });
+  // style: 0 flats, 1 curtain glass, 2 brick, 3 industrial panel, 4 tiled office, 10 concrete, 11 metal, 12 shutter, 13 striped awning, 20 glowing. +.5 = has shopfronts
   const box = (x, y, z, yaw, hx, h, hz, style, tint = [1, 1, 1], sd = rnd()) => boxes.push(x, y, z, yaw, hx, h, hz, style, ...tint, sd);
   const light = (x, y, z, c, power, range, n = [0, 0, 0]) => lights.push({ x, y, z, r: c[0] * power, g: c[1] * power, b: c[2] * power, range, n });
   const sign = (x, y, z, yaw, w, h, d, type, uv, tint, sd = rnd()) => signs.push(x, y, z, yaw, w, h, d, type, ...uv, ...tint, sd);
@@ -87,12 +89,16 @@ export function buildWorld(map, reverse = false) {
       box(x, top, z, yaw, thx * .5, rr(3, 7), thz * .5, 11, [.4, .4, .42]);
       if (rnd() < .55) box(x, top + 5, z, yaw, .12, rr(8, 22), .12, 11);
       if (rnd() < .4) for (const a of [-1, 1]) { const q = P(a * (thx + .1), thz + .1); box(q[0], mid, q[1], yaw, .12, h - mid, .12, 20, accent.map(v => v * 2.2)); }
-    } else for (let i = 0; i < 5; i++) { const q = P(rr(-hx * .8, hx * .8), rr(-hz * .8, hz * .8)); box(q[0], top + .5, q[1], yaw, rr(.5, 1.8), rr(.8, 2.6), rr(.5, 1.6), 11, [.45, .45, .47]); }
+    } else for (let i = 0; i < 4; i++) { const q = P(rr(-hx * .7, hx * .7), rr(-hz * .8, hz * .3)); if (i === 0 && rnd() < .45) prop(PROP.tank(), q[0], top + .5, q[1], yaw); else if (i === 1 && rnd() < .4) prop(PROP.hedge(Math.floor(rnd() * 3), leaf), q[0], top + .5, q[1], yaw); else box(q[0], top + .5, q[1], yaw, Math.round(rr(1, 4)) / 2, Math.round(rr(2, 6)) / 2, Math.round(rr(1, 3)) / 2, 11, [.45, .45, .47]); }
     if (!street) return;
+    // depth on the street face: corner piers, a ledge every few floors and a notched parapet, all in half-metre blocks
+    const trim = pick([[.82, .8, .76], [.3, .32, .38], [.62, .6, .6]]), ledge = 3.5 * pick([1, 2, 3]);
+    if (style !== 1) { for (const e of [-1, 1]) { const q = P(e * (hx - .5), hz + .1); box(q[0], 0, q[1], yaw, .5, podium, .2, 10, trim); } for (let y = 5 + ledge; y < podium - 1.5; y += ledge) { const q = P(0, hz + .1); box(q[0], y - .25, q[1], yaw, hx - 1, .5, .25, 10, trim); } }
+    for (let a = -hx + .5; a < hx; a += 2) { const q = P(a, hz - .1); box(q[0], podium + .5, q[1], yaw, .5, .5, .25, 10, trim); }
 
     // --- everything the driver passes at eye level ---
     for (let a = -hx + 3; a < hx - 1; a += 6) { const q = P(a, hz + 1.1); light(q[0], 2.6, q[1], tint, 16, 17, n); }
-    const canopy = P(0, hz + .8); if (rnd() < .6) box(canopy[0], 4.15, canopy[1], yaw, hx * rr(.6, .95), .16, .9, 11, [.3, .3, .32]);
+    const canopy = P(0, hz + .8); if (rnd() < .7) box(canopy[0], 4, canopy[1], yaw, Math.floor(hx * rr(.6, .95)), .25, 1, 13, pick([[.95, .16, .2], [.1, .45, .9], [.06, .62, .45], [1, .55, .1], [.75, .2, .7]]));
     const fasciaW = Math.min(w * .8, rr(6, 11)), fh = fasciaW * 96 / 512, fp = P(rr(-1, 1), hz + .22), ft = pick(NEON);
     sign(fp[0], 4.9 + fh / 2, fp[1], yaw, fasciaW, fh, .22, 0, cell(FASCIAS), ft); { const q = P(0, hz + 1.4); light(q[0], 5.4, q[1], ft, 40, 24, n); }
     // blade signs hang over the pavement, facing along the street
@@ -120,16 +126,30 @@ export function buildWorld(map, reverse = false) {
     for (const w of [rr(18, 30), rr(12, 18), 10]) {
       const d = rr(15, 26), q = spot(s + w / 2, side * (HALF + WALK + .7 + d / 2)), yaw = Math.atan2(-side * q.rx, -side * q.rz);
       if (!clear(q.x, q.z, yaw, w / 2, d / 2, HALF + WALK - .4) || !free(q.x, q.z, yaw, w / 2, d / 2)) continue;
-      building(q.x, q.z, yaw, w, d, rnd() < city.tall ? rr(...city.high) : rr(...city.low), true); done = w; break;
+      building(q.x, q.z, yaw, w, d, rnd() < city.tall ? Math.max(42, rr(...city.high) * open) : rr(...city.low), true); done = w; break;
     }
     s += done ? done + (rnd() < .14 ? rr(5, 9) : .4) : 5;
   }
   // blocks behind the street fronts, then the far skyline
   for (const [pitch, lo, hi, a, b] of [[36, 26, 32, 45, 190], [18, 12, 15, 14, 40]]) for (let x = BOUNDS.x0 + 20; x < BOUNDS.x1 - 20; x += pitch) for (let z = BOUNDS.z0 + 20; z < BOUNDS.z1 - 20; z += pitch) {
-    const w = rr(lo, hi), d = rr(lo, hi); if (clear(x, z, 0, w / 2, d / 2, HALF + WALK + 3) && free(x, z, 0, w / 2, d / 2)) building(x, z, 0, w, d, rr(a, b), false);
+    const w = rr(lo, hi), d = rr(lo, hi); if (clear(x, z, 0, w / 2, d / 2, HALF + WALK + 3) && free(x, z, 0, w / 2, d / 2)) building(x, z, 0, w, d, Math.max(12, rr(a, b) * open), false);
   }
   for (let i = 0; i < 420; i++) { const a = rnd() * 6.2832, r = rr(640, 1700), x = 300 + Math.cos(a) * r, z = 105 + Math.sin(a) * r, w = rr(26, 60); if (x > BOUNDS.x0 - 20 && x < BOUNDS.x1 + 20 && z > BOUNDS.z0 - 20 && z < BOUNDS.z1 + 20) continue;
-    const h = rr(60, 170) + (rnd() < .18 ? rr(80, 240) : 0); box(x, 0, z, rnd() * 3, w / 2, h, w / 2, pick([0, 1, 1, 4]), pick(NEON)); box(x, h, z, 0, w * .2, rr(4, 24), w * .2, 11); }
+    const h = (rr(60, 170) + (rnd() < .18 ? rr(80, 240) : 0)) * open; box(x, 0, z, rnd() * 3, w / 2, h, w / 2, pick([0, 1, 1, 4]), pick(NEON)); box(x, h, z, 0, w * .2, rr(4, 24), w * .2, 11); }
+
+  // ---------- trees, crowds and street clutter ----------
+  const face = (s, side) => { const q = spot(s, 0); return Math.atan2(-side * q.rx, -side * q.rz); }, overhead = s => inTunnel(s) || inTunnel(s + 6) || inTunnel(s - 6);
+  for (let s = 5; s < L - 5; s += 9) for (const side of [-1, 1]) {
+    if (overhead(s)) continue; const roll = rnd();
+    if (roll < city.trees) { const q = spot(s + rr(-1.5, 1.5), side * 12.7); if (distToTrack(q.x, q.z) < 12) continue; prop(PROP.tree(Math.floor(rnd() * 4), rnd() < .85 ? leaf : 'green'), q.x, .14, q.z, Math.floor(rnd() * 4) * Math.PI / 2 + q.yaw); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const i = Math.floor((q.x + a * 1.2 - BOUNDS.x0) / G), j = Math.floor((q.z + b * 1.2 - BOUNDS.z0) / G); if (i >= 0 && j >= 0 && i < GX && j < GZ) canopy[j * GX + i] = 5.5; } }
+    else if (roll < city.trees + .16) { const q = spot(s, side * 13.9), n = 1 + Math.floor(rnd() * 3); for (let k = 0; k < n; k++) { const p = spot(s + k * 1.2, side * 13.9); prop(PROP.machine(Math.floor(rnd() * 4)), p.x, .14, p.z, face(s, side)); } light(q.x - side * q.rx, 1.5, q.z - side * q.rz, [.75, .92, 1], 7 * n, 10, [-side * q.rx, 0, -side * q.rz]); }
+    else if (roll < city.trees + .24) { const q = spot(s, side * 13.4); prop(PROP.crates(Math.floor(rnd() * 5)), q.x, .14, q.z, face(s, side)); }
+    else if (roll < city.trees + .32) { const q = spot(s, side * 12); prop(PROP.scooter(Math.floor(rnd() * 4)), q.x, .14, q.z, face(s, side) + rr(-.5, .5)); }
+    else if (roll < city.trees + .38) { const q = spot(s, side * 12.8); prop(PROP.stall(Math.floor(rnd() * 3)), q.x, .14, q.z, face(s, side)); light(q.x - side * q.rx * 1.2, 1.9, q.z - side * q.rz * 1.2, [1, .5, .2], 16, 14); }
+    else if (roll < city.trees + .5) { const q = spot(s, side * 11.2); prop(PROP.hedge(Math.floor(rnd() * 3), leaf), q.x, .14, q.z, q.yaw + Math.PI / 2); }
+    const fans = Math.abs(wrap(s + 70) - 70) < 75 ? 7 : rnd() < .3 ? 1 + Math.floor(rnd() * 5) : 0;       // the crowd gathers at the line
+    for (let k = 0; k < fans; k++) { const q = spot(s + rr(-4, 4), side * rr(10.7, 11.9)); prop(PROP.person(Math.floor(rnd() * 40)), q.x, .14, q.z, face(s, side) + rr(-.5, .5)); }
+  }
 
   // ---------- street lamps ----------
   for (let s = 12, k = 0; s < L - 10; s += 27, k++) {
@@ -160,6 +180,7 @@ export function buildWorld(map, reverse = false) {
     const p = spot(s, 0), start = s === 0, y = start ? 6.4 : 6.9;
     for (const e of [-1, 1]) { const q = spot(s, e * 10.6); tube([q.x, 0, q.z], [q.x, y + 1.6, q.z], .17, .17, [4, 0], [.32, .32, .34]); }
     for (const dy of [-.2, 1.5]) { const u = spot(s, -10.6), v = spot(s, 10.6); tube([u.x, y + dy, u.z], [v.x, y + dy, v.z], .09, .09, [4, 0], [.32, .32, .34]); }
+    if (!start && city.trees > .4 && rnd() < .7) { for (const e of [-1, 1]) { const q = spot(s + 14, e * 10.6); box(q.x, 0, q.z, p.yaw, .5, 9, .5, 10, [.95, .1, .06]); box(q.x, 0, q.z, p.yaw, .75, 1, .75, 10, [.05, .05, .06]); } const q = spot(s + 14, 0); box(q.x, 7.5, q.z, p.yaw, 11, .75, .4, 10, [.95, .1, .06]); box(q.x, 9, q.z, p.yaw, 12.5, .75, .6, 10, [.95, .1, .06]); box(q.x, 9.75, q.z, p.yaw, 13.5, .5, .8, 10, [.05, .05, .06]); box(q.x, 8.25, q.z, p.yaw, .5, .75, .4, 10, [.95, .1, .06]); }   // a shrine gate over the street
     if (start) sign(p.x, y + .65, p.z, p.yaw + Math.PI, 17, 1.7, .3, 0, cell(BOARDS, 0), [1, 1, 1]); else for (const e of [-1, 1]) { const q = spot(s, e * 4.4); sign(q.x, y + .65, q.z, p.yaw + Math.PI, 6.6, 6.6 * 96 / 512 * 1.35, .18, 0, cell(BOARDS, id), [.7, .7, .7]); }
     for (const e of [-1, 0, 1]) { const q = spot(s - 1.5, e * 5); light(q.x, y, q.z, [.9, .95, 1], start ? 60 : 22, 22, [-p.tx, -.3, -p.tz]); }
   }
@@ -174,7 +195,15 @@ export function buildWorld(map, reverse = false) {
   // the garage shot: a straight stretch of street with nothing overhead
   let garage = first && map.garage; for (let s = L * .3; !garage && s < L; s += 4) if (!inTunnel(s) && !inTunnel(s + 30) && [-20, 0, 20, 40].every(d => Math.abs(at(s + d).k) < .003) && bridges.every(b => Math.abs(b - s) > 26)) garage = s;
   const attr = a => new Float32Array(a);
-  return { garage: garage || 80, boxes: attr(boxes), signs: attr(signs), lights, roads: attr(roads), mesh: { pos: attr(mesh.pos), nor: attr(mesh.nor), uv: attr(mesh.uv), mat: attr(mesh.mat), col: attr(mesh.col), idx: new Uint32Array(mesh.idx) } };
+  return { garage: garage || 80, props: merge(props), shade: shadeMap(map.mood.sun), boxes: attr(boxes), signs: attr(signs), lights, roads: attr(roads), mesh: { pos: attr(mesh.pos), nor: attr(mesh.nor), uv: attr(mesh.uv), mat: attr(mesh.mat), col: attr(mesh.col), idx: new Uint32Array(mesh.idx) } };
+}
+
+/** Height below which each square metre is in the shadow of the city: one sweep away from the sun. */
+export function shadeMap([az, el]) {
+  const W = MAP.nx, H = MAP.nz, out = new Float32Array(W * H), sx = Math.sin(az), sz = Math.cos(az), big = Math.max(Math.abs(sx), Math.abs(sz)), dx = sx / big, dz = sz / big, drop = Math.tan(el) / big, alongX = Math.abs(sx) >= Math.abs(sz), tall = (x, z) => { const i = Math.min(GX - 1, x / G | 0), j = Math.min(GZ - 1, z / G | 0), k = j * GX + i; return Math.max(height[k], canopy[k]); };
+  const A = alongX ? W : H, B = alongX ? H : W, step = alongX ? dx : dz, lean = alongX ? dz : dx;                // walk from the sunny side, each line reading the one before it
+  for (let n = 0; n < A; n++) { const a = step > 0 ? A - 1 - n : n; for (let b = 0; b < B; b++) { const x = alongX ? a : b, z = alongX ? b : a; let h = 0; if (n) { const pa = a + (step > 0 ? 1 : -1), pb = b + lean, i = Math.floor(pb), f = pb - i, q = k => k < 0 || k >= B ? 0 : out[alongX ? k * W + pa : pa * W + k]; h = q(i) * (1 - f) + q(i + 1) * f - drop; } out[z * W + x] = Math.max(h, tall(x, z)); } }
+  return out;
 }
 
 // ---------- light bake: a 3D grid of coloured light with its main direction, plus a fine map for the ground ----------

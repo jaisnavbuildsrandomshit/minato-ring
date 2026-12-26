@@ -1,14 +1,15 @@
 # Minato Ring
 
-A street racing game set in a neon megacity, running in the browser with WebGL.
+A voxel street racing game set in a block-built neon city, running in the browser with WebGL.
 
-**[Play it](https://jaisnavbuildsrandomshit.github.io/minato-ring/)** (about 14 MB, best in Chrome or Edge on a computer)
+**[Play it](https://jaisnavbuildsrandomshit.github.io/minato-ring/)** (about 1 MB, best in Chrome or Edge on a computer)
 
-![Racing through the neon city at night](screenshot.jpg)
+![Racing through the voxel city at dusk](screenshot.jpg)
 
 - 14 circuits, each playable in reverse, with eight kinds of weather and light
 - Six cars with engine, tyre, weight and boost upgrades
-- Tyre physics with brake-tap drifts and staged boost
+- Arcade handling with brake-tap drifts and staged boost
+- Everything you see is drawn by code at start-up: no model or image files
 - Online rooms for up to six players
 
 ## Controls
@@ -42,7 +43,5 @@ Every push to `main` is tested, built and published to the link above.
 
 ## Credits
 
-- Cars modified from [Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) © 2024 Eric Chadwick, Darmstadt Graphics Group, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
-- Surface textures from [Poly Haven](https://polyhaven.com), CC0
 - [Archivo](https://github.com/Omnibus-Type/Archivo) and [Barlow Condensed](https://github.com/jpt/barlow) fonts, SIL Open Font License
 - [three.js](https://threejs.org) and [PeerJS](https://peerjs.com), MIT

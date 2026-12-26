@@ -1,60 +1,36 @@
-// Loads the Blender-built bodies and poses them from the physics state.
+// Turns the block models into scene objects and poses them from the physics state.
 import * as THREE from 'three';
-import { CAR_VS, CAR_FS, GLASS_FS } from './shaders.js';
+import { VOX_VS, VOX_FS } from './shaders.js';
 import { PAINTS } from './hud.js';
-import { unpack, bytesOf } from './pack.js';
-import kestrel from './assets/kestrel.bin'; import vanta from './assets/vanta.bin'; import mako from './assets/mako.bin'; import ronin from './assets/ronin.bin'; import comet from './assets/comet.bin'; import dune from './assets/dune.bin';
-const SRC = { kestrel, vanta, mako, ronin, comet, dune };
+import { model } from './garage.js';
 
-// Camera layers. Each view renders only what it needs, at the detail it needs.
+// Camera layers. Each view renders only what it needs.
 export const LAYER = { main: 0, mirror: 1, cube: 2, carShadow: 3, cityShadow: 4, heroShadow: 5 };
 
 const linear = hex => new THREE.Color().setStyle(hex, THREE.SRGBColorSpace).toArray();
-const FINISH = [[.7, [1, .12, .08]], [.35, [.85, .92, 1]], [1, [.2, .7, 1]], [.6, [1, .5, .08]], [1, [.1, .55, 1]]];   // flake strength, accent light, same order as PAINTS
-
+/** three.js geometry for a block mesh. */
+export function blocks(m, Geo = THREE.BufferGeometry) {
+  const g = new Geo(); g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3)); g.setAttribute('aN', new THREE.BufferAttribute(m.nor, 4, true)); g.setAttribute('aC', new THREE.BufferAttribute(m.col, 4, true)); g.setAttribute('aU', new THREE.BufferAttribute(m.uv, 2)); g.setIndex(new THREE.BufferAttribute(m.idx, 1)); g.computeBoundingSphere(); return g;
+}
 const loaded = {};
-function geometry(pos, nor, ma, idx) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 4, true)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('aMA', new THREE.BufferAttribute(ma, 2, true));
-  g.setIndex(new THREE.BufferAttribute(idx, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 3.4); return g;
-}
-export function loadCar(id) {
-  return loaded[id] ??= (async () => {
-    const zip = bytesOf(SRC[id]);   // decoded only when a car is wanted
-    const buf = await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), n = new DataView(buf).getUint32(0, true);
-    const { meta, lods } = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), own = unpack(new Uint8Array(buf, 4 + n), lods, geometry), base = id === 'kestrel' ? own : (await loadCar('kestrel')).lods;
-    return { meta, lods: own.map((l, i) => ({ ...base[i], ...l })) };
-  })();
-}
+export const loadCar = id => loaded[id] ??= (() => { const m = model(id), p = m.body.pos; let top = 0; for (let i = 0; i < p.length; i += 3) if (p[i + 2] > 1.1 && Math.abs(p[i]) < .7) top = Math.max(top, p[i + 1]); return { meta: { ...m.meta, eye: Math.max(1.12, top + .24) },       // eye: bonnet camera height, clear of the bodywork
+   body: blocks(m.body), wheel: blocks(m.wheel) }; })();
 
 export class CarModel {
   constructor(data, U, hero) {
     this.meta = data.meta; this.group = new THREE.Group(); this.tilt = new THREE.Group(); this.group.add(this.tilt);
-    this.u = { uPaint: { value: new THREE.Vector3() }, uGlow: { value: new THREE.Vector3() }, uFlake: { value: 1 }, uBrake: { value: 0 }, uHead: { value: 1 }, uDetail: { value: hero ? 1 : 0 }, uMask: { value: hero ? 0 : 1 } };
-    const uniforms = { ...U, ...this.u };
-    const paint = new THREE.ShaderMaterial({ uniforms, vertexShader: CAR_VS, fragmentShader: CAR_FS, side: THREE.DoubleSide });
-    const glass = new THREE.ShaderMaterial({ uniforms, vertexShader: CAR_VS, fragmentShader: GLASS_FS, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
-    const depth = new THREE.ShaderMaterial({ uniforms, vertexShader: CAR_VS, fragmentShader: 'void main() { gl_FragColor = vec4(1.); }', side: THREE.DoubleSide });
-    const early = depth.clone(); early.uniforms = uniforms; early.colorWrite = false;   // depth first, so hidden bodywork and walls are never shaded
-    this.lods = data.lods.map((l, i) => {
-      const parts = [], mesh = (geo, mat, parent, layers) => { const m = new THREE.Mesh(geo, mat); m.layers.disableAll(); layers.forEach(v => m.layers.enable(v)); parent.add(m); parts.push(m); return m; };
-      // the hero car: full detail on screen, medium in the wet road, medium in shadows, absent from its own reflection
-      const show = hero ? [[LAYER.main], [LAYER.mirror], []][i] : i === 2 ? [LAYER.main, LAYER.mirror, LAYER.cube] : [LAYER.main], sh = hero ? LAYER.heroShadow : LAYER.carShadow, shadow = hero ? i === 1 : i === 2;
-      if (show.length) { mesh(l.body, paint, this.tilt, show); mesh(l.body, early, this.tilt, show.filter(v => v === LAYER.main)).renderOrder = -2; mesh(l.glass, glass, this.tilt, hero ? show : [LAYER.main]).renderOrder = 5; }
-      const wheels = [0, 1, 2, 3].map(() => { const steer = new THREE.Group(), spin = new THREE.Group(); steer.add(spin); this.group.add(steer); if (show.length) { mesh(l.wheel, paint, spin, show); if (i < 2) mesh(l.brake, paint, steer, hero ? show : [LAYER.main]); } if (shadow) this.cast.push(mesh(l.wheel, depth, spin, [sh])); return { steer, spin }; });
-      if (shadow) this.cast.push(mesh(l.body, depth, this.tilt, [sh]));
-      return { parts, wheels };
-    });
-    this.hero = hero; this.level = -1; this.setLod(0);
+    this.u = { uPaint: { value: new THREE.Vector3() }, uAccent: { value: new THREE.Vector3() }, uGlow: { value: new THREE.Vector3() }, uBrake: { value: 0 }, uHead: { value: 1 }, uMask: { value: hero ? 0 : 1 } };
+    const uniforms = { ...U, ...this.u }, skin = new THREE.ShaderMaterial({ uniforms, vertexShader: VOX_VS, fragmentShader: VOX_FS }), depth = new THREE.ShaderMaterial({ uniforms, vertexShader: VOX_VS, fragmentShader: 'void main() { gl_FragColor = vec4(1.); }' });
+    // the player's car is left out of the reflections it carries itself
+    const show = hero ? [LAYER.main, LAYER.mirror] : [LAYER.main, LAYER.mirror, LAYER.cube], cast = [hero ? LAYER.heroShadow : LAYER.carShadow];
+    const add = (geo, parent) => { for (const [mat, layers] of [[skin, show], [depth, cast]]) { const m = new THREE.Mesh(geo, mat); m.layers.disableAll(); layers.forEach(v => m.layers.enable(v)); parent.add(m); } };
+    add(data.body, this.tilt); this.wheels = [0, 1, 2, 3].map(() => { const steer = new THREE.Group(), spin = new THREE.Group(); steer.add(spin); this.group.add(steer); add(data.wheel, spin); return { steer, spin }; });
   }
-  cast = [];
-  setPaint(i) { this.u.uPaint.value.set(...linear(PAINTS[i].hex)); this.u.uGlow.value.set(...FINISH[i][1]); this.u.uFlake.value = FINISH[i][0]; }
-  setLod(n) { if (this.hero || n === this.level) return; this.level = n; this.lods.forEach((l, i) => l.parts.forEach(m => { if (this.cast.includes(m)) return; m.visible = i === n || i === 2; if (i === n) m.layers.enable(LAYER.main); else m.layers.disable(LAYER.main); })); }   // reflections always use the lightest model
+  setPaint(i) { const p = PAINTS[i]; this.u.uPaint.value.set(...linear(p.hex)); this.u.uAccent.value.set(...linear(p.trim)); this.u.uGlow.value.set(...linear(p.glow)); }
   /** car: physics state. Everything visual (squat, roll, steering, wheel spin) comes straight from it. */
-  pose(car, camPos, full) {
-    if (this.hero && full !== this.full) { this.full = full; for (const m of this.lods[0].parts) if (!this.cast.includes(m)) m.visible = full; for (const m of this.lods[1].parts) if (!this.cast.includes(m)) full ? m.layers.disable(LAYER.main) : m.layers.enable(LAYER.main); }
+  pose(car, camPos) {
     const g = this.group, m = this.meta; g.position.set(car.x, 0, car.z); g.rotation.y = car.yaw; this.tilt.position.y = car.heave; this.tilt.rotation.set(car.pitch, 0, car.roll);
-    for (const l of this.lods) for (let i = 0; i < 4; i++) { const left = i % 2 === 0, w = l.wheels[i], z = i < 2 ? m.axleF : m.axleR; w.steer.position.set(left ? m.track : -m.track, m.wheelR, z); w.steer.rotation.y = (left ? 0 : Math.PI) - car.wheels[i].steer; w.steer.scale.setScalar(m.wheelScale); w.spin.rotation.x = left ? car.wheels[i].spin : -car.wheels[i].spin; }
-    if (camPos) { const d = Math.hypot(camPos.x - car.x, camPos.z - car.z); g.visible = d < 420; this.setLod(full && d < 8 ? 0 : d < 14 ? 1 : 2); }
+    for (let i = 0; i < 4; i++) { const left = i % 2 === 0, w = this.wheels[i]; w.steer.position.set(left ? m.track : -m.track, m.wheelR + Math.max(0, car.heave * .6), i < 2 ? m.axleF : m.axleR); w.steer.rotation.y = (left ? 0 : Math.PI) - car.wheels[i].steer; w.spin.rotation.x = left ? car.wheels[i].spin : -car.wheels[i].spin; }
+    if (camPos) g.visible = Math.hypot(camPos.x - car.x, camPos.z - car.z) < 420;
   }
 }

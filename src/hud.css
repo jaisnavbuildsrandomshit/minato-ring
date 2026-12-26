@@ -16,7 +16,8 @@
 .hud .scr { position: absolute; inset: 0; visibility: hidden; opacity: 0; transition: opacity .25s, visibility 0s .25s; }
 .hud .scr.on { visibility: visible; opacity: 1; transition: opacity .25s; }
 .hud .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.hud .plate { position: absolute; background: var(--glass); border-top: 1px solid var(--hair); border-radius: 3px; }
+/* stepped corners, to match the blocks */
+.hud .plate { --p: 4px; --q: 8px; position: absolute; background: var(--glass); clip-path: polygon(0 var(--q), var(--p) var(--q), var(--p) var(--p), var(--q) var(--p), var(--q) 0, calc(100% - var(--q)) 0, calc(100% - var(--q)) var(--p), calc(100% - var(--p)) var(--p), calc(100% - var(--p)) var(--q), 100% var(--q), 100% calc(100% - var(--q)), calc(100% - var(--p)) calc(100% - var(--q)), calc(100% - var(--p)) calc(100% - var(--p)), calc(100% - var(--q)) calc(100% - var(--p)), calc(100% - var(--q)) 100%, var(--q) 100%, var(--q) calc(100% - var(--p)), var(--p) calc(100% - var(--p)), var(--p) calc(100% - var(--q)), 0 calc(100% - var(--q))); }
 .hud fieldset { border: 0; min-width: 0; }
 .hud legend { color: var(--dim); font-size: .92em; margin-bottom: .3em; }
 
@@ -73,7 +74,6 @@
 .hud .picks span { color: var(--dim); font-weight: 500; }
 .hud .setup .row { flex-wrap: nowrap; }
 .hud .setup .row .primary { flex: 2; }
-.hud .credit { position: absolute; left: var(--l); right: var(--r); bottom: max(5px, env(safe-area-inset-bottom)); font-size: max(11px, .72em); color: var(--dim); text-shadow: 0 0 3px #000, 0 1px 2px #000; }
 
 .hud .garage { display: contents; }
 /* with the height for it, one column on the left leaves the whole right side to the car */
@@ -249,7 +249,6 @@
 @media (prefers-reduced-motion: reduce) {
   .hud *, .hud .scr { transition: none !important; animation: none !important; }
 }
-.credit a { color: inherit; pointer-events: auto; }
 /* short touch screens: keep the dial off the car, between the lap times and the pedals */
 @media (max-height: 560px) and (orientation: landscape) { .hud.touch .dial { left: auto; right: var(--r); bottom: auto; top: calc(var(--t) + 27vh); translate: 0 0; width: clamp(110px, 35vh, 170px); } }
 .hud .cards, .hud .sheet { scrollbar-width: thin; scrollbar-color: #6c7682 transparent; }

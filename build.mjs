@@ -2,23 +2,11 @@
 import { build } from 'esbuild';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { gzipSync } from 'node:zlib';
-import { pack } from './src/pack.js';
-
-const packed = new Map();
-// car files: a small JSON header, then the packed meshes. Wheels and brakes are the same model on every car, so only Kestrel carries them.
-const gzipBin = { name: 'gzip-bin', setup(b) { b.onLoad({ filter: /\.bin$/ }, async a => {
-  if (!packed.has(a.path)) {
-    const { lods: all, ...meta } = JSON.parse(await readFile(a.path.replace(/bin$/, 'json'), 'utf8')), { bytes, lods } = pack(await readFile(a.path), { lods: all }, k => /kestrel/.test(a.path) || k === 'body' || k === 'glass');
-    const head = Buffer.from(JSON.stringify({ meta, lods })), n = Buffer.alloc(4); n.writeUInt32LE(head.length); packed.set(a.path, gzipSync(Buffer.concat([n, head, bytes]), { level: 9 }));
-  }
-  return { contents: packed.get(a.path), loader: 'base64' };
-}); } };
 
 async function make() {
   const r = await build({
-    entryPoints: ['src/main.js'], bundle: true, minify: !process.argv.includes('--serve'), format: 'iife', target: 'es2022', write: false, outdir: 'dist', logLevel: 'warning', plugins: [gzipBin],
-    loader: { '.jpg': 'dataurl', '.webp': 'dataurl', '.png': 'dataurl', '.ttf': 'dataurl', '.woff2': 'dataurl' },
+    entryPoints: ['src/main.js'], bundle: true, minify: !process.argv.includes('--serve'), format: 'iife', target: 'es2022', write: false, outdir: 'dist', logLevel: 'warning',
+    loader: { '.ttf': 'dataurl', '.woff2': 'dataurl' },
   });
   const js = r.outputFiles.find(f => f.path.endsWith('.js')).text.replaceAll('</script', '<\\/script');
   const css = r.outputFiles.find(f => f.path.endsWith('.css'))?.text ?? '';

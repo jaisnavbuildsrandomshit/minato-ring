@@ -9,111 +9,61 @@ const HZ = Math.round(1 / DT);
 const wallDist = () => { let hint = -1; return (x, z) => { const r = locate(x, z, hint); hint = r.i; return r; }; };
 const run = (car, seconds, input) => { Object.assign(car.input, input); for (let i = 0; i < seconds * HZ; i++) car.step(); };
 const finite = c => [c.x, c.z, c.yaw, c.vx, c.vz, c.yawRate, c.speed, c.rpm, c.steerAngle, c.pitch, c.roll, c.heave, c.boost,
-  ...c.wheels.flatMap(w => [w.spin, w.omega, w.load, w.slipRatio, w.slipAngle, w.slide])].every(Number.isFinite);
+  ...c.wheels.flatMap(w => [w.spin, w.steer, w.slide])].every(Number.isFinite);
+
+const rolling = (spec, v) => { const c = new Car(spec); c.vz = c.speed = v; return c; };
+const pace = c => Math.hypot(c.vx, c.vz);
+/** Angle between nose and path in degrees, positive when the nose points right of the path. */
+const slip = c => Math.atan2(Math.sin(Math.atan2(c.vx, c.vz) - c.yaw), Math.cos(Math.atan2(c.vx, c.vz) - c.yaw)) * 180 / Math.PI;
 
 test('steering sign: +1 turns right (yaw falls, lat rises)', () => {
-  const p = at(0), car = new Car(SPECS.kestrel, p.x, p.z, Math.atan2(p.tx, p.tz));
-  car.vx = p.tx * 20; car.vz = p.tz * 20;
-  const yaw = car.yaw, lat = locate(car.x, car.z).lat;
-  run(car, 1, { steer: 1, throttle: .2 });
-  assert.ok(car.yaw < yaw - .2);
-  assert.ok(locate(car.x, car.z).lat > lat + 1);
+  const p = at(0), car = new Car(SPECS.kestrel, p.x, p.z, Math.atan2(p.tx, p.tz)); car.vx = p.tx * 20; car.vz = p.tz * 20;
+  const yaw = car.yaw, lat = locate(car.x, car.z).lat; run(car, 1, { steer: 1, throttle: .2 });
+  assert.ok(car.yaw < yaw - .4); assert.ok(locate(car.x, car.z).lat > lat + 1);
 });
 
-test('acceleration and top speed', () => {
+test('acceleration, top speed, brakes and reverse', () => {
   for (const [id, spec] of cars) {
-    const car = new Car(spec);
-    let t100 = 0, t200 = 0, top = 0, maxYaw = 0;
-    car.input.throttle = 1;
-    for (let i = 1; i <= 70 * HZ; i++) {
-      car.step();
-      if (!t100 && car.speed >= 100 / 3.6) t100 = i * DT;
-      if (!t200 && car.speed >= 200 / 3.6) t200 = i * DT;
-      top = Math.max(top, car.speed); maxYaw = Math.max(maxYaw, Math.abs(car.yaw));
-    }
-    console.log(`${id}: 0-100 ${t100.toFixed(2)} s, 0-200 ${t200.toFixed(2)} s, top ${(top * 3.6).toFixed(0)} km/h`);
-    assert.ok(t100 > 2 && t100 < 4.5, `0-100 ${t100}`);
-    assert.ok(t200 > 5 && t200 < 12, `0-200 ${t200}`);
-    assert.ok(top * 3.6 > 270 && top * 3.6 < 345, `top ${top * 3.6}`);
-    assert.ok(maxYaw < .001 && Math.abs(car.x) < .5, 'drifted off straight');
+    const car = new Car(spec); let t100 = 0, t200 = 0; car.input.throttle = 1;
+    for (let i = 1; i <= 40 * HZ; i++) { car.step(); if (!t100 && car.speed >= 100 / 3.6) t100 = i * DT; if (!t200 && car.speed >= 200 / 3.6) t200 = i * DT; }
+    const top = car.speed * 3.6, stop = rolling(spec, 100 / 3.6); run(stop, .01, { brake: 1 }); let n = 0; while (stop.speed > .3 && n++ < 9999) stop.step();
+    console.log(`${id}: 0-100 ${t100.toFixed(2)} s, 0-200 ${t200.toFixed(1)} s, top ${top.toFixed(0)} km/h, 100-0 in ${stop.z.toFixed(0)} m`);
+    assert.ok(t100 > 1.7 && t100 < 2.6, id); assert.ok(top > 255 && top < 320, id); assert.ok(stop.z < 20, id); assert.ok(Math.abs(car.x) < 1e-6 && Math.abs(car.yaw) < 1e-9, `${id} runs straight`);
+    run(stop, 2, { brake: 1 }); assert.ok(stop.speed < -5, `${id} reverses`); run(stop, 2, { brake: 0, throttle: 1 }); assert.ok(stop.speed > 5, `${id} drives off again`);
   }
 });
 
-test('full throttle with a small disturbance settles instead of spinning', () => {
-  for (const [id, spec] of cars) for (const v of [0, 25, 60]) {
-    const car = new Car(spec);
-    car.vz = v; car.yawRate = .15;
-    run(car, 6, { throttle: 1 });
-    assert.ok(Math.abs(car.yaw) < .5 && Math.abs(car.yawRate) < .03, `${id} at ${v}: yaw ${car.yaw} rate ${car.yawRate}`);
+test('steering bites at once, holds a steady line and straightens without a wobble', () => {
+  for (const [id, spec] of cars) for (const v of [15, 30, 45, 65]) for (const side of [1, -1]) {
+    const c = rolling(spec, v), at = `${id} ${v} ${side}`; run(c, .25, { steer: side, throttle: .7 }); assert.ok(-side * c.yawRate > .7 * c.maxTurn, `${at}: slow to turn, ${c.yawRate} of ${c.maxTurn}`);
+    run(c, .75, {}); const g = Math.abs(c.yawRate) * pace(c) / 9.81; assert.ok(g > (v < 20 ? 1.8 : 2) && g < 4.8, `${at}: ${g.toFixed(1)} g`); assert.ok(Math.abs(slip(c)) < 9, `${at}: slides ${slip(c)}`); assert.ok(pace(c) > v * .85, `${at}: scrubs to ${pace(c)}`);
+    run(c, .3, { steer: 0 }); let worst = 0; for (let i = 0; i < HZ; i++) { c.step(); worst = Math.max(worst, Math.abs(c.yawRate)); } assert.ok(worst < .06, `${at}: wobble ${worst}`);
   }
 });
 
-test('100-0 braking distance, then reverse', () => {
-  for (const [id, spec] of cars) {
-    const car = new Car(spec);
-    car.vz = car.speed = 100 / 3.6;
-    for (const w of car.wheels) w.omega = car.vz / spec.radius;
-    car.input.brake = 1;
-    const z0 = car.z;
-    while (car.speed > .1) car.step();
-    const d = car.z - z0;
-    console.log(`${id}: 100-0 in ${d.toFixed(1)} m`);
-    assert.ok(d > 30 && d < 50, `${d}`);
-    run(car, 3, {});
-    assert.equal(car.gear, -1);
-    assert.ok(car.speed < -3 && car.speed > -20, `reverse ${car.speed}`);
-    run(car, 4, { brake: 0, throttle: 1 });
-    assert.ok(car.gear > 0 && car.speed > 5);
-  }
+test('hands off, the car follows the road; hands on, the driver decides', () => {
+  const a = rolling(SPECS.kestrel, 30), b = rolling(SPECS.kestrel, 30); a.guide = .2; run(a, .5, { throttle: .5 }); assert.ok(a.yaw < -.1); b.guide = .2; run(b, .5, { throttle: .5, steer: -1 }); assert.ok(b.yaw > .3);
 });
 
-test('steady-state cornering, 1.0-1.4 g', () => {
-  for (const [id, spec] of cars) {
-    const car = new Car(spec);
-    car.vz = 45;
-    for (const w of car.wheels) w.omega = 45 / spec.radius;
-    const hist = [];
-    let best = 0;
-    for (let i = 0; i < 20 * HZ; i++) {
-      car.input.steer = Math.min(1, i / (8 * HZ));
-      car.input.throttle = Math.max(0, Math.min(.8, (45 - car.speed) * .3 + .25));
-      car.step();
-      hist.push(Math.abs(car.yawRate) * Math.hypot(car.vx, car.vz) / 9.81);
-      if (hist.length > HZ) { hist.shift(); if (i % 12 === 0) best = Math.max(best, hist.reduce((a, b) => a + b) / HZ); }
-    }
-    console.log(`${id}: ${best.toFixed(2)} g at about 160 km/h`);
-    assert.ok(best > 1 && best < 1.45, `${best}`);
-  }
+test('a hard knock never leaves the car spinning', () => {
+  for (const [id, spec] of cars) for (const kick of [4, -6]) { const c = rolling(spec, 35); c.yaw = Math.sign(kick) * 1.2; c.yawRate = kick; run(c, 1.6, { throttle: 1 }); assert.ok(Math.abs(slip(c)) < 6 && Math.abs(c.yawRate) < .3, `${id}: ${slip(c)} ${c.yawRate}`); }
 });
 
-test('drift: flick in, hold, adjust, and exit cleanly', () => {
-  const beta = c => { const s = Math.sin(c.yaw), k = Math.cos(c.yaw); return Math.atan2(-c.vx * k + c.vz * s, c.vx * s + c.vz * k) * 180 / Math.PI; };
-  for (const [id, spec] of cars) for (const v of [22, 33, 45]) for (const side of [1, -1]) {
-    const start = () => { const c = new Car(spec); c.vz = c.speed = v; for (const w of c.wheels) w.omega = v / spec.radius; run(c, .5, { steer: side, handbrake: 1, throttle: 0 }); return c; };
-    const car = start(), at = `${id} ${v} ${side}`;
-    run(car, .5, { handbrake: 0, throttle: 1 });
-    const lo = [], v1 = Math.hypot(car.vx, car.vz);
-    for (let i = 0; i < 2 * HZ; i++) { car.step(); lo.push(-side * beta(car)); }
-    assert.ok(Math.min(...lo) > 25 && Math.max(...lo) < 55, `${at}: held ${Math.min(...lo).toFixed(0)}..${Math.max(...lo).toFixed(0)}`);
-    assert.ok(Math.hypot(car.vx, car.vz) > v1 * .85, `${at}: keeps its speed`);
-    for (let i = 0, t = 0; i < 2 * HZ; i++, t += DT) { car.input.steer = 0; car.step(); if (t > 1) assert.ok(Math.abs(beta(car)) < 6, `${at}: exit ${beta(car)}`); }
-    const half = start(); run(half, 1.5, { handbrake: 0, throttle: 1, steer: side * .4 });
-    assert.ok(-side * beta(half) > 10 && -side * beta(half) < 26, `${at}: part steer gives ${beta(half)}`);
-    const lift = start(); run(lift, 1.6, { handbrake: 0, throttle: 0, steer: 0 }); assert.ok(Math.abs(beta(lift)) < 6, `${at}: lift ${beta(lift)}`);
+test('drift: a dab of brake or the drift key starts it, steering sets the angle, letting go ends it', () => {
+  for (const [id, spec] of cars) for (const v of [18, 30, 50]) for (const side of [1, -1]) for (const key of ['brake', 'handbrake']) {
+    const at = `${id} ${v} ${side} ${key}`, start = () => { const c = rolling(spec, v); run(c, .1, { steer: side, throttle: 1 }); run(c, .12, { [key]: 1 }); run(c, .7, { [key]: 0 }); return c; }, turned = c => -side * Math.atan2(c.vx, c.vz);
+    const car = start(); assert.ok(car.drift > .95, `${at}: no drift`);
+    const held = Math.abs(slip(car)); assert.ok(held > 26 && held < 52, `${at}: angle ${held}`); run(car, 1.4, {}); assert.ok(Math.abs(Math.abs(slip(car)) - held) < 8, `${at}: angle wanders to ${slip(car)}`); assert.ok(pace(car) > v * .97, `${at}: keeps speed, ${pace(car)}`);
+    const grip = rolling(spec, v), slid = rolling(spec, v); run(grip, 1.5, { steer: side, throttle: 1 }); run(slid, .1, { steer: side, throttle: 1 }); run(slid, .12, { [key]: 1 }); run(slid, 1.28, { [key]: 0 }); if (v > 20) assert.ok(turned(slid) > turned(grip) * 1.08, `${at}: turns ${turned(slid)} against ${turned(grip)}`);
+    const small = start(); run(small, 1, { steer: side * .3 }); assert.ok(Math.abs(slip(small)) < held - 8 && small.drift > .9, `${at}: part steer ${slip(small)}`);
+    for (const out of [{ steer: 0 }, { steer: -side }, { throttle: 0, steer: 0 }]) { const c = start(); run(c, .9, out); assert.ok(c.drift < .1 && Math.abs(slip(c)) < 8, `${at}: leaves with ${JSON.stringify(out)} at ${slip(c)}`); }
   }
-});
-
-test('drift: a brake tap on the throttle starts it, holds speed and turns tighter than grip', () => {
-  for (const [id, spec] of cars) for (const v of [22, 35, 50]) {
-    const go = tap => { const c = new Car(spec); c.vz = c.speed = v; for (const w of c.wheels) w.omega = v / spec.radius; run(c, .1, { steer: 1, throttle: 1 }); run(c, .15, { brake: tap }); run(c, 2.2, { brake: 0 }); return c; };
-    const slid = go(1), grip = go(0), turned = c => -Math.atan2(c.vx, c.vz);
-    assert.ok(slid.drift > .9, `${id} ${v}: drifting`); assert.ok(Math.hypot(slid.vx, slid.vz) > v * .95, `${id} ${v}: keeps speed`); assert.ok(turned(slid) > turned(grip) * 1.08, `${id} ${v}: turns ${turned(slid)} against ${turned(grip)}`);
-  }
-  const straight = new Car(SPECS.kestrel); straight.vz = straight.speed = 30; run(straight, 1, { throttle: 1, brake: 1 }); assert.ok(straight.speed < 24 && !straight.drift, 'without steering the brake still brakes');
+  for (const [id, spec] of cars) for (const side of [1, -1]) for (const v of [16, 30, 50]) { const c = rolling(spec, v); run(c, .02, { throttle: 1, brake: 1 }); run(c, .06, { brake: 0 }); run(c, .3, { steer: side }); assert.ok(c.drift > .9, `${id} ${v} ${side}: one quick dab just before turning in`); }
+  const straight = rolling(SPECS.kestrel, 30); run(straight, .5, { throttle: 1, brake: 1 }); assert.ok(straight.speed < 25 && !straight.drift, 'without steering the brake still brakes');
 });
 
 test('boost: one tap burns out, a timed second tap or a double tap on a full bar is stronger', () => {
-  const go = taps => { const c = new Car(SPECS.kestrel); c.vz = c.speed = 40; for (const w of c.wheels) w.omega = 40 / c.spec.radius; let top = 0; c.input.throttle = 1; for (let i = 0; i < 2.4 * HZ; i++) { c.input.boost = taps.some(t => i * DT >= t && i * DT < t + .06) ? 1 : 0; c.step(); top = Math.max(top, c.nitro); } return [top, c.speed, c]; };
+  const go = taps => { const c = new Car(SPECS.kestrel); c.vz = c.speed = 40; let top = 0; c.input.throttle = 1; for (let i = 0; i < 2.4 * HZ; i++) { c.input.boost = taps.some(t => i * DT >= t && i * DT < t + .06) ? 1 : 0; c.step(); top = Math.max(top, c.nitro); } return [top, c.speed, c]; };
   const none = go([]), one = go([0]), perfect = go([0, 1]), full = go([0, .15]), late = go([0, .5, 1]);
   assert.deepEqual([none, one, perfect, full, late].map(r => r[0]), [0, 1, 2, 3, 1]);
   assert.ok(none[1] < one[1] - 3 && one[1] < perfect[1] - .5 && perfect[1] < full[1], [none, one, perfect, full].map(r => r[1].toFixed(1)).join(' '));
@@ -157,8 +107,8 @@ test('walls: grazing slides on, square hit stops, nothing gets through', () => {
     return { impact, speed: Math.hypot(car.vx, car.vz) };
   };
   const graze = hit(.12, 40), square = hit(Math.PI / 2, 40), fast = hit(Math.PI / 2, 110);
-  assert.ok(graze.impact > 0 && graze.speed > 30, `graze ${graze.speed}`);
-  assert.ok(square.impact > 30 && square.speed < 10, `square ${square.speed}`);
+  assert.ok(graze.impact > 0 && graze.speed > 37, `graze ${graze.speed}`);
+  assert.ok(square.impact > 30 && square.speed < 12, `square ${square.speed}`);
   assert.ok(fast.speed < 25);
 });
 
@@ -254,8 +204,8 @@ test('keyboard bang-bang steering completes a clean lap', () => {
         const v = car.speed, ahead = me.s + 8 + v * .3, p = at(ahead), o = Math.max(-5.5, Math.min(5.5, line[Math.round(ahead / track.ds) % track.N]));   // a margin, as a person would
         const dx = p.x - p.tz * o - car.x, dz = p.z + p.tx * o - car.z, sy = Math.sin(car.yaw), cy = Math.cos(car.yaw);
         const eta = Math.atan2(-dx * cy + dz * sy, dx * sy + dz * cy);
-        const want = Math.atan(2 * spec.wheelbase * Math.sin(eta) / Math.hypot(dx, dz)) / car.maxSteer;
-        const have = car.steerAngle / car.maxSteer;
+        const want = 2 * Math.sin(eta) / Math.hypot(dx, dz) * Math.max(v, 3) / Math.max(car.maxTurn, .2);
+        const have = car._steer;
         const target = .82 * Math.min(line.speed[me.i], line.speed[(me.i + Math.round(v * .15)) % track.N]);
         Object.assign(car.input, {
           steer: want > have + .1 ? 1 : want < have - .1 ? -1 : 0,

@@ -16,7 +16,7 @@ const tuned = new Map();
 /** The same object for the same car and levels, since rivals cache their speed plan by it. */
 export function tune(spec, levels) {
   const [e, t, w, b] = cleanLevels(levels), key = [spec.name, e, t, w, b].join(); if (!(e + t + w + b)) return spec;
-  if (!tuned.has(key)) tuned.set(key, Object.freeze({ ...spec, power: spec.power * (1 + .06 * e), torque: spec.torque * (1 + .05 * e), mu: spec.mu * (1 + .025 * t), mass: spec.mass * (1 - .035 * w), nitro: 1 + .1 * b, tank: 1 + .1 * b }));
+  if (!tuned.has(key)) tuned.set(key, Object.freeze({ ...spec, power: spec.power * (1 + .06 * e), mu: spec.mu * (1 + .025 * t), mass: spec.mass * (1 - .035 * w), nitro: 1 + .1 * b, tank: 1 + .1 * b }));
   return tuned.get(key);
 }
 

@@ -1,8 +1,9 @@
 // Rival drivers: a shared racing line, a per-car speed profile, pure-pursuit steering, traffic and recovery.
 import { HALF, track, wrap, at, locate } from './track.js';
+import { gripAt, pullAt } from './physics.js';
 
 let N, ds, X, Z, TX, TZ;
-const EDGE = HALF - 1.9, G = 9.81;
+const EDGE = HALF - 1.9, BRAKE = 19;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const mod = i => ((i % N) + N) % N;
 
@@ -25,22 +26,18 @@ const bends = () => Float64Array.from({ length: N }, (_, i) => {
   return Math.abs(2 * ((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) / d);
 });
 
-/** Target speed per sample: grip with downforce, then braking (backward) and power (forward) passes. */
+/** Target speed per sample: grip in the bend, then braking (backward) and power (forward) passes. */
 function profile(s) {
-  const mu = s.mu, df = .6125 * s.cla / s.mass, v = new Float32Array(N);
-  for (let i = 0; i < N; i++) v[i] = Math.min(105, Math.sqrt(.86 * mu * G / Math.max(curv[i] - .86 * mu * df, 1e-4)));
-  const spare = (i, q) => { const max = mu * (G + df * q * q), lat = q * q * curv[i]; return Math.sqrt(Math.max(max * max - lat * lat, 4)); };
-  for (let n = 2 * N; n >= 0; n--) { const i = mod(n), j = mod(n + 1); v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * ds * .68 * spare(j, v[j]))); }
-  for (let n = 0; n <= 2 * N; n++) {
-    const i = mod(n), j = mod(n - 1), a = Math.min(spare(j, v[j]) * .8, s.power * .85 / (s.mass * Math.max(v[j], 10)));
-    v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * ds * a));
-  }
+  const v = new Float32Array(N), base = .84 * gripAt(s, 0), extra = .84 * (gripAt(s, 1) - gripAt(s, 0));
+  for (let i = 0; i < N; i++) v[i] = Math.min(100, Math.sqrt(base / Math.max(curv[i] - extra, 1e-4)));
+  for (let n = 2 * N; n >= 0; n--) { const i = mod(n), j = mod(n + 1); v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * ds * BRAKE)); }
+  for (let n = 0; n <= 2 * N; n++) { const i = mod(n), j = mod(n - 1); v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * ds * Math.max(pullAt(s, v[j]), 0))); }
   return v;
 }
 const profiles = new Map();
 const profileFor = s => profiles.get(s) || profiles.set(s, profile(s)).get(s);
 /** Works out the racing line for the current track. Call after setTrack. line.speed is the target speed (m/s) per sample for a middling car; Drivers build their own per spec. */
-export function learn() { ({ N, ds, X, Z, TX, TZ } = track); line = relax(); curv = bends(); profiles.clear(); line.speed = profile({ mu: 1.07, cla: 1.6, mass: 1480, power: 480e3 }); }
+export function learn() { ({ N, ds, X, Z, TX, TZ } = track); line = relax(); curv = bends(); profiles.clear(); line.speed = profile({ mu: 1.07, cla: 1.6, mass: 1480, power: 480e3, cda: .92, launch: 14 }); }
 learn();
 
 export class Driver {
@@ -58,7 +55,7 @@ export class Driver {
   update(dt, cars = []) {
     const car = this.car, inp = car.input, me = locate(car.x, car.z, this.hint);
     this.hint = me.i;
-    const v = car.speed, sy = Math.sin(car.yaw), cy = Math.cos(car.yaw), L = car.spec.wheelbase;
+    const v = car.speed, sy = Math.sin(car.yaw), cy = Math.cos(car.yaw);
     if (inp.handbrake) this.stuck = 0;   // held on the grid by the game (this driver never pulls it), so not stuck
     inp.handbrake = 0; inp.boost = 0;
 
@@ -75,7 +72,7 @@ export class Driver {
     this.stuck = slow ? this.stuck + dt : Math.min(this.stuck + dt, 0);
     if (this.stuck > 1.4) { this.back = 1.6; this.stuck = 0; }
 
-    const ld = this.look + .32 * Math.max(v, 0);
+    const ld = this.look + .42 * Math.max(v, 0);
     const ts = mod(Math.round((me.s + ld) / ds));
     const base = clamp(line[ts] + this.lane, -EDGE, EDGE);
 
@@ -97,27 +94,21 @@ export class Driver {
       }
     }
     this.offset += clamp(want - this.offset, -5 * dt, 5 * dt);
-    const lat = clamp(base + this.offset, -(HALF - 1.6), HALF - 1.6);
+    const lat = clamp(base + this.offset, .4 - EDGE, EDGE - .4);
 
-    // pure pursuit with yaw damping
+    // pure pursuit: ask for the turn that passes through the aim point
     const p = at(me.s + ld), dx = p.x - p.tz * lat - car.x, dz = p.z + p.tx * lat - car.z;
     const f = dx * sy + dz * cy, r = -dx * cy + dz * sy;
     const eta = Math.atan2(r, f);
-    let delta = Math.atan(2 * L * Math.sin(eta) / Math.max(Math.hypot(f, r), 3));
-    const ref = -v * Math.tan(delta) / L;
-    if (v > 8) delta += clamp(.12 * (car.yawRate - ref), -.12, .12);
-    if (Math.abs(eta) > 1.6) delta = Math.sign(eta) * .6;
-    inp.steer = clamp(delta / car.maxSteer, -1, 1);
+    inp.steer = Math.abs(eta) > 1.6 ? Math.sign(eta) : clamp(2 * Math.sin(eta) / Math.max(Math.hypot(f, r), 3) * Math.max(v, 3) / Math.max(car.maxTurn, .2), -1, 1);
 
     // speed
     let target = Math.min(this.speed[mod(me.i + 1)], this.speed[mod(me.i + Math.round(Math.max(v, 0) * .2 / ds) + 1)]) * this.pace;
+    target *= 1 - Math.min(.2, Math.abs(this.offset) * .05);      // off the ideal line, so ease off
     if (Math.abs(eta) > .8) target = Math.min(target, 9);
     target = Math.min(target, limit);
     const e = target - v;
-    const slip = v > 6 ? Math.abs(car.wheels[2].slipAngle + car.wheels[3].slipAngle) / 2 : 0;
-    let throttle = clamp(e * .6 + .25, 0, 1);
-    throttle = Math.min(throttle, clamp(1 - (slip - .07) * 7, .15, 1));
-    if (v < 30) throttle = Math.min(throttle, 1.15 - .6 * Math.min(1, Math.abs(car.steerAngle) / car.maxSteer));
+    const throttle = clamp(e * .6 + .25, 0, 1);
     inp.brake = v > 2 ? clamp((-e - .4) * .35, 0, 1) : 0;
     inp.throttle = inp.brake > 0 ? 0 : throttle;
     inp.boost = e > 12 && v > 28 && Math.abs(inp.steer) < .12 && car.boost > .3 ? 1 : 0;
