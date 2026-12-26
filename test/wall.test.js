@@ -8,7 +8,7 @@ function rig({ frames = true, calm = false } = {}) {
   const later = (f, ms) => { jobs.push({ f, at: t + ms, id: ++id }); return id; };
   const g = { clearRect() {}, fillRect() {} }, canvas = { getContext: () => g, style: {}, width: 0, height: 0 };
   const wall = new Wall(canvas, { now: () => t, later, stop: x => { jobs = jobs.filter(j => j.id !== x); }, frame: f => { if (frames) later(f, 16); }, size: () => [1366, 768, 1], calm });
-  const pass = async ms => { const end = t + ms; for (;;) { const j = jobs.filter(x => x.at <= end).sort((a, b) => a.at - b.at)[0]; if (!j) break; jobs = jobs.filter(x => x !== j); t = j.at; j.f(); } t = end; await null; };
+  const pass = async ms => { const end = t + ms; for (;;) { const j = jobs.filter(x => x.at <= end).sort((a, b) => a.at - b.at)[0]; if (!j) break; jobs = jobs.filter(x => x !== j); t = j.at; j.f(); await null; await null; } t = end; };   // microtasks run between timers, as in a browser
   return { wall, canvas, pass, jobs: () => jobs.length };
 }
 const watch = p => { const s = { done: false }; p.then(() => { s.done = true; }); return s; };
