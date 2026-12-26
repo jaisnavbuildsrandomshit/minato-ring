@@ -1,4 +1,4 @@
-// Pixel-art surfaces, 32 x 32 texels to every 4 metres. Drawn once at start-up: colour, and a second set with the slope and roughness of each texel.
+// Pixel-art surfaces, 32 x 32 texels to every 4 metres. Drawn once at start-up: brightness, slope both ways and roughness of each texel.
 export const TEX = 32, SKINS = 8;
 const h = (x, y, s) => { const t = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return t - Math.floor(t); }, m = (a, b) => ((a % b) + b) % b;
 // each returns [height 0..1, brightness 0..1, roughness 0..1]
@@ -13,9 +13,9 @@ const DRAW = [
   (x, y) => { const g = m(x, 4) === 0 || m(y, 4) === 0, t = h(x >> 2, y >> 2, 10); return [g ? .2 : .6, g ? .8 : .86 + t * .13, g ? .8 : .3]; },                                             // 7 small tiles
 ];
 export function skins() {
-  const n = TEX * TEX, alb = new Uint8Array(n * 4 * SKINS), nr = new Uint8Array(n * 4 * SKINS);
-  DRAW.forEach((f, l) => { for (let y = 0; y < TEX; y++) for (let x = 0; x < TEX; x++) { const at = (a, b) => f(m(a, TEX), m(b, TEX)), [, c, r] = at(x, y), dx = at(x - 1, y)[0] - at(x + 1, y)[0], dy = at(x, y - 1)[0] - at(x, y + 1)[0], o = (l * n + y * TEX + x) * 4; alb.set([c * 255, c * 255, c * 255, 255], o); nr.set([(.5 + dx * .4) * 255, (.5 + dy * .4) * 255, r * 255, 255], o); } });
-  return { alb, nr };
+  const n = TEX * TEX, out = new Uint8Array(n * 4 * SKINS);
+  DRAW.forEach((f, l) => { for (let y = 0; y < TEX; y++) for (let x = 0; x < TEX; x++) { const at = (a, b) => f(m(a, TEX), m(b, TEX)), [, c, r] = at(x, y), dx = at(x - 1, y)[0] - at(x + 1, y)[0], dy = at(x, y - 1)[0] - at(x, y + 1)[0], o = (l * n + y * TEX + x) * 4; out.set([c * 255, (.5 + dx * .4) * 255, (.5 + dy * .4) * 255, r * 255], o); } });
+  return out;
 }
 
 /** Smooth noise that repeats every 16 cells. r: four layers for puddles and wear, g: one layer for drifting mist. */

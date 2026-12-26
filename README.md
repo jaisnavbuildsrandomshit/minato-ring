@@ -6,9 +6,10 @@ A voxel street racing game set in a block-built neon city, running in the browse
 
 ![Racing through the voxel city at dusk](screenshot.jpg)
 
-- 14 circuits, each playable in reverse, with eight kinds of weather and light
-- Six cars with engine, tyre, weight and boost upgrades
-- Arcade handling with brake-tap drifts and staged boost
+- 25 maps, each playable in reverse: 19 city circuits and 6 race tracks, from rainy neon streets to a beach, a desert and a snowfield
+- Day turns to night while you race, with rain, storms, fog and changing light
+- Six cars with engine, tyre, weight and nitro upgrades
+- Arcade handling with weight behind it: throttle, brake or button drifts, linked slides, slipstream and nitro you earn by drifting
 - Everything you see is drawn by code at start-up: no model or image files
 - Online rooms for up to six players
 
@@ -17,9 +18,9 @@ A voxel street racing game set in a block-built neon city, running in the browse
 | Action | Keys |
 |---|---|
 | Drive | Arrow keys or WASD |
-| Drift | Tap brake while turning on the throttle, or hold Space |
-| Boost | Tap Shift, then tap again when the bar turns white |
-| Full boost | Double-tap Shift with a full bar |
+| Drift | While turning, tap the throttle off and on, tap the brake, or press Space |
+| Link drifts | Hold the other way |
+| Nitro | Hold Shift. Drifts and slipstream fill it |
 | Other | C camera, R back on track, Esc pause |
 
 Phones get on-screen controls.

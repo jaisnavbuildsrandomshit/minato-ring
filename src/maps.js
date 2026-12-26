@@ -2,23 +2,32 @@
 // Every circuit fits inside world.js BOUNDS and keeps its streets at least 50 m apart; test/maps.test.js checks that both ways round.
 
 // sun: compass angle, height (radians), colour and strength; at night it is the moon. fog: colour and density; amb: sky light on surfaces; sky: base, horizon and city glow colours; cloud: cloud colour; wet: puddles; damp: road sheen; rain: drops in the air
-const MOOD = {
-  rain: { name: 'Night rain', sun: [2.4, .75, [.30, .42, .95]], fog: [.012, .018, .042], amb: [2.2, 2.2, 3], sky: [.012, .012, .045], glow: [1.5, .8, 1.8], cloud: [.05, .05, .11], wet: 1, rain: 1 },
-  storm: { name: 'Storm', sun: [4.2, .8, [.22, .34, .55]], fog: [.012, .018, .030], fogD: 1.5, amb: [2, 2.2, 2.4], sky: [.010, .014, .028], glow: [.7, .9, 1.2], cloud: [.035, .045, .07], wet: 1.12, rain: 1.9, exposure: 1.6 },
-  clear: { name: 'Clear night', sun: [.7, .7, [.55, .75, 1.5]], fog: [.008, .012, .030], fogD: .5, amb: [3, 3.2, 4], sky: [.010, .016, .055], glow: [.8, .8, 1.5], cloud: [.06, .08, .16], wet: .3, damp: .6, rain: 0 },
-  dusk: { name: 'Neon dusk', sun: [6.12, .46, [8.5, 3.3, 1.9]], fog: [.07, .035, .075], fogD: .7, amb: [21, 15, 29], sky: [.30, .15, .62], horizon: [2.6, .85, .62], glow: [.6, .4, .7], cloud: [2.3, .95, 1.05], wet: .85, damp: .9, rain: 0, lamps: .85, open: .6, exposure: .98 },
-  dawn: { name: 'Golden morning', sun: [.14, .62, [6.6, 4.3, 2.5]], fog: [.12, .09, .07], fogD: .7, amb: [44, 37, 30], sky: [.22, .50, 1.15], horizon: [1.35, .95, .7], glow: [.2, .2, .2], cloud: [2.7, 2.2, 1.9], wet: .55, damp: .6, rain: 0, lamps: .35, open: .5, exposure: .86 },
-  day: { name: 'Blue sky', sun: [3.32, 1.05, [4.7, 4.2, 3.5]], fog: [.07, .10, .14], fogD: .4, amb: [46, 40, 30], sky: [.08, .42, 1.5], horizon: [.62, .86, 1.05], glow: [0, 0, 0], cloud: [2.4, 2.5, 2.6], wet: .3, damp: .3, rain: 0, lamps: .16, open: .5, exposure: .8 },
-  fog: { name: 'Harbour fog', sun: [1.2, .5, [.5, .7, .9]], fog: [.022, .034, .046], fogD: 2.4, amb: [3, 3.4, 3.6], sky: [.014, .022, .032], glow: [.8, .9, 1.1], cloud: [.06, .08, .1], wet: .9, rain: .25, exposure: 1.45 },
-  smog: { name: 'Neon smog', sun: [5.6, .5, [.8, .25, .9]], fog: [.036, .012, .044], fogD: 1.5, amb: [3, 1.9, 3.6], sky: [.030, .006, .045], glow: [1.8, .8, 2.2], cloud: [.12, .04, .15], wet: .8, rain: 0 },
+export const MOOD = {
+  rain: { id: 'rain', name: 'Night rain', sun: [2.4, .75, [.30, .42, .95]], fog: [.012, .018, .042], amb: [2.2, 2.2, 3], sky: [.012, .012, .045], glow: [1.5, .8, 1.8], cloud: [.05, .05, .11], wet: 1, rain: 1 },
+  storm: { id: 'storm', name: 'Storm', sun: [4.2, .8, [.22, .34, .55]], fog: [.012, .018, .030], fogD: 1.5, amb: [2, 2.2, 2.4], sky: [.010, .014, .028], glow: [.7, .9, 1.2], cloud: [.035, .045, .07], wet: 1.12, rain: 1.9, bolts: 1, exposure: 1.6 },
+  clear: { id: 'clear', name: 'Clear night', sun: [.7, .7, [.55, .75, 1.5]], fog: [.008, .012, .030], fogD: .5, amb: [3, 3.2, 4], sky: [.010, .016, .055], glow: [.8, .8, 1.5], cloud: [.06, .08, .16], wet: .3, damp: .6, rain: 0 },
+  dusk: { id: 'dusk', name: 'Neon dusk', sun: [6.12, .46, [8.5, 3.3, 1.9]], fog: [.07, .035, .075], fogD: .7, amb: [21, 15, 29], sky: [.30, .15, .62], horizon: [2.6, .85, .62], glow: [.6, .4, .7], cloud: [2.3, .95, 1.05], wet: .85, damp: .9, rain: 0, lamps: .85, open: .6, exposure: .98 },
+  dawn: { id: 'dawn', name: 'Golden morning', sun: [.14, .62, [6.6, 4.3, 2.5]], fog: [.12, .09, .07], fogD: .7, amb: [44, 37, 30], sky: [.22, .50, 1.15], horizon: [1.35, .95, .7], glow: [.2, .2, .2], cloud: [2.7, 2.2, 1.9], wet: .55, damp: .6, rain: 0, lamps: .35, open: .5, exposure: .86 },
+  day: { id: 'day', name: 'Blue sky', sun: [3.32, 1.05, [4.7, 4.2, 3.5]], fog: [.07, .10, .14], fogD: .4, amb: [46, 40, 30], sky: [.08, .42, 1.5], horizon: [.62, .86, 1.05], glow: [0, 0, 0], cloud: [2.4, 2.5, 2.6], wet: .3, damp: .3, rain: 0, lamps: .16, open: .5, exposure: .8 },
+  fog: { id: 'fog', name: 'Harbour fog', sun: [1.2, .5, [.5, .7, .9]], fog: [.022, .034, .046], fogD: 2.4, amb: [3, 3.4, 3.6], sky: [.014, .022, .032], glow: [.8, .9, 1.1], cloud: [.06, .08, .1], wet: .9, rain: .25, exposure: 1.45 },
+  smog: { id: 'smog', name: 'Neon smog', sun: [5.6, .5, [.8, .25, .9]], fog: [.036, .012, .044], fogD: 1.5, amb: [3, 1.9, 3.6], sky: [.030, .006, .045], glow: [1.8, .8, 2.2], cloud: [.12, .04, .15], wet: .8, rain: 0 },
 };
 // tall: share of towers; low and high: height ranges; styles: facades of the low blocks; cool: lamp colour split (-1 all white, 1 all sodium); ads: neon density; flags: lantern strings; trees: share of planting spots with a tree
 const DISTRICT = {
   mixed: { tall: .38, high: [55, 150], low: [13, 34], styles: [0, 0, 2, 2, 3, 4], cool: .1, ads: 1, flags: 110, trees: .42 },
   towers: { tall: .78, high: [80, 210], low: [20, 40], styles: [4, 4, 3, 0], cool: -.6, ads: 1.1, flags: 30, trees: .34 },
   old: { tall: .05, high: [45, 70], low: [8, 21], styles: [2, 2, 2, 0], cool: .97, ads: 1.35, flags: 210, trees: .5 },
+  coast: { tall: .12, high: [45, 80], low: [9, 26], styles: [0, 0, 4, 4, 2], cool: .3, ads: .9, flags: 40, trees: .55, hues: [2, 4, 6, 8, 1, 3], sea: true },      // hues: which house paints; sea: water beyond the easternmost street
   docks: { tall: .10, high: [45, 90], low: [9, 17], styles: [3, 3, 3, 2], cool: -1.1, ads: .45, flags: 20, trees: .12 },
 };
+// Race tracks: no city around them but open land, stands, a pit building and floodlights. land: ground colour; hill: colour of the slopes around it
+const OPEN = { circuit: true, tall: 0, high: [45, 60], low: [8, 11], styles: [4, 1, 3], cool: -2, ads: .4, flags: 0, trees: .2 };
+Object.assign(DISTRICT, {
+  park: { ...OPEN, land: [.105, .185, .060], hill: [.19, .36, .14] },
+  desert: { ...OPEN, land: [.36, .235, .145], hill: [.62, .35, .22], rocks: true },
+  snow: { ...OPEN, land: [.30, .36, .46], hill: [.50, .58, .72] },
+  bay: { ...OPEN, land: [.115, .195, .065], hill: [.21, .38, .16], sea: true },
+});
 const map = (id, name, district, mood, leaf, corners, via) => ({ id, name, city: DISTRICT[district], mood: MOOD[mood], leaf, corners, via });   // via: share of the lap under the expressway
 
 export const MAPS = [
@@ -36,5 +45,16 @@ export const MAPS = [
   map('terminal', 'Terminal Nine', 'docks', 'clear', 'green', [[-70, 440, 58], [-70, 150, 40], [30, 150, 31], [30, -200, 103], [300, -210, 49], [300, 0, 76], [630, 0, 110], [630, 440, 110]], [.42, .60]),
   map('starfall', 'Starfall Circuit', 'towers', 'rain', 'teal', [[240, 560, 51], [120, 440, 110], [80, 280, 110], [-80, 160, 40], [40, 0, 91], [160, 0, 57], [240, -240, 32], [400, -160, 99], [520, -200, 34], [600, 0, 110], [680, 80, 38], [600, 280, 110], [480, 320, 110], [400, 320, 39]]),
   map('longhaul', 'Long Haul', 'mixed', 'dawn', 'amber', [[-60, -330, 60], [-60, 520, 60], [110, 520, 60], [110, -100, 70], [300, -100, 70], [300, 520, 60], [480, 520, 60], [480, 60, 70], [680, 60, 70], [680, -330, 60]], [.12, .24]),
+  map('palmstrip', 'Palm Strip', 'coast', 'dusk', 'palm', [[680, -330, 50], [680, 520, 50], [520, 520, 40], [520, 300, 30], [380, 300, 30], [380, 480, 50], [120, 480, 60], [120, 200, 40], [300, 200, 40], [300, -60, 40], [60, -60, 50], [60, -330, 60]]),
+  map('marina', 'Sunrise Marina', 'coast', 'dawn', 'palm', [[560, -360, 60], [690, -160, 70], [600, 60, 90], [690, 260, 80], [600, 480, 80], [400, 560, 80], [240, 420, 60], [330, 220, 70], [180, 60, 70], [-60, 100, 60], [-90, -140, 60], [120, -180, 50], [160, -360, 50]]),
+  map('glasshouse', 'Glasshouse Mile', 'towers', 'rain', 'green', [[-70, -340, 50], [250, -340, 50], [250, -160, 40], [420, -160, 40], [420, -340, 50], [680, -340, 60], [680, 100, 80], [480, 100, 40], [480, 300, 40], [680, 300, 40], [680, 540, 60], [120, 540, 90], [120, 260, 60], [-70, 260, 50]], [.40, .50]),
+  map('paper', 'Paper Alley', 'old', 'clear', 'amber', [[-40, -300, 35], [70, -300, 30], [70, -120, 30], [220, -120, 30], [220, -300, 30], [400, -300, 40], [400, 0, 40], [130, 0, 30], [130, 140, 30], [420, 140, 40], [420, 320, 40], [240, 320, 30], [240, 460, 30], [-40, 460, 50]]),
+  map('rustyard', 'Rust Yard', 'docks', 'storm', 'green', [[660, -340, 70], [660, -150, 40], [460, -150, 35], [460, 20, 35], [660, 20, 35], [660, 420, 90], [420, 560, 90], [300, 360, 60], [360, 180, 60], [200, 80, 60], [60, 240, 60], [120, 480, 60], [-70, 480, 50], [-70, -340, 80]], [.62, .72]),
+  map('greenvale', 'Greenvale Park', 'park', 'day', 'green', [[-60, -300, 70], [-60, 120, 60], [90, 200, 50], [90, 420, 60], [260, 520, 90], [420, 430, 60], [330, 270, 60], [440, 120, 70], [640, 160, 80], [660, -120, 90], [480, -180, 50], [430, -330, 60]]),
+  map('highbank', 'Floodlight Oval', 'park', 'clear', 'green', [[600, -330, 150], [600, -20, 60], [500, 120, 60], [600, 260, 60], [600, 540, 150], [0, 540, 150], [0, -330, 150]]),
+  map('redrock', 'Red Mesa Raceway', 'desert', 'dusk', 'amber', [[-70, 520, 60], [-70, 250, 30], [180, 250, 30], [180, 150, 30], [-70, 150, 30], [-70, -200, 80], [120, -330, 80], [330, -200, 60], [330, 60, 50], [500, 60, 40], [500, -260, 60], [680, -260, 60], [680, 300, 110], [480, 520, 90]]),
+  map('frostline', 'Frostline Ring', 'snow', 'dawn', 'snow', [[-60, -100, 90], [60, -330, 70], [260, -250, 60], [300, -60, 60], [480, -60, 50], [520, -300, 60], [690, -300, 45], [690, 60, 80], [540, 200, 70], [640, 360, 60], [560, 540, 70], [330, 540, 60], [280, 360, 60], [100, 330, 60], [-60, 440, 50]]),
+  map('bayline', 'Bayline Circuit', 'bay', 'day', 'palm', [[690, -340, 70], [690, 540, 60], [520, 540, 50], [500, 330, 60], [330, 300, 60], [280, 520, 60], [60, 520, 60], [0, 260, 80], [180, 120, 60], [130, -80, 60], [-60, -150, 60], [-60, -340, 50]]),
+  map('mapleridge', 'Maple Ridge', 'park', 'rain', 'amber', [[680, 520, 70], [680, 330, 50], [520, 250, 50], [680, 130, 50], [680, -60, 50], [480, -120, 60], [440, -340, 70], [220, -340, 70], [260, -130, 60], [60, -60, 60], [100, 110, 60], [-80, 190, 60], [-80, 520, 60]]),
 ];
 export const mapById = id => MAPS.find(m => m.id === id) ?? MAPS[0];

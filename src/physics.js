@@ -4,8 +4,7 @@
 export const DT = 1 / 120;
 const G = 9.81, HALF = 9;   // HALF mirrors track.js (physics has no imports)
 const RED = 8000, IDLE = 1000, GEARS = [0, 14, 25, 37, 50, 64, 80];                    // speeds (m/s) where the gearbox changes, for the sound and the dial
-const BOOST = [0, 10, 14, 19], BURN = [0, 1 / 4, 1 / 3.4, 1 / 2.6];                    // push (m/s²) and tank use: normal, perfect second tap, double tap on a full bar
-export const PERFECT = [.8, 1.25], DOUBLE = .3;                                        // seconds after the first tap
+const PUSH = 15, BURN = 1 / 4.2;                                                       // nitro: push (m/s²) and share of the tank used per second
 
 const spec = o => Object.freeze({ launch: 14, slide: 1, nitro: 1, tank: 1, ...o });
 // launch: hardest pull from rest (m/s²); mu: grip; cla: extra grip at speed; slide: how far the tail hangs out
@@ -37,8 +36,9 @@ export class Car {
     this.vx = this.vz = this.yawRate = this.speed = this.steerAngle = 0;
     this.maxTurn = 1; this.rpm = IDLE; this.gear = 1;
     this.pitch = this.roll = this.heave = 0; this.boost = 1;
-    this.nitro = 0; this.nitroT = 0; this._press = false; this._full = false; this._late = false;   // boost stage 0..3, seconds in it
-    this._tap = this._dab = 0; this.drift = 0; this._side = 0; this._out = 0;                                    // drift 0..1; side +1 = sliding through a right turn
+    this.nitro = 0; this.nitroT = 0; this.wake = 0;             // nitro burning, and for how long; wake 0..1: how deep in another car's slipstream
+    this.flick = true;                                          // a tap of the throttle may start a drift; computer drivers turn this off
+    this._tap = this._dab = this._lift = this._flip = this._cut = this._held = 0; this.drift = 0; this._side = 0; this._out = 0;      // drift 0..1; side +1 = sliding through a right turn
     this.inertia = s.mass * 1.7;
     this.wheels = [0, 1, 2, 3].map(() => ({ spin: 0, steer: 0, slide: 0 }));
     this._steer = this._ax = this._ay = this._hold = this._pv = this._rv = this._hv = 0;
@@ -54,49 +54,45 @@ export class Car {
     else if (throttle > .1 && brake < .5 && u > -3) this.gear = 1;
     const back = this.gear < 0; if (back) [throttle, brake] = [brake, throttle];
 
-    // steering: quick, and quicker still to straighten
-    const rate = (Math.abs(steerIn) < Math.abs(this._steer) || steerIn * this._steer < 0 ? 11 : 7) * DT; this._steer += clamp(steerIn - this._steer, -rate, rate); const st = this._steer;
+    // steering: quick, quicker still to straighten, heavier the faster the car goes
+    const fast = Math.min(1, V / 75), rate = (Math.abs(steerIn) < Math.abs(this._steer) || steerIn * this._steer < 0 ? 11 - 2 * fast : 7 - 2.4 * fast) * DT; this._steer += clamp(steerIn - this._steer, -rate, rate); const st = this._steer;
 
-    // drift: a dab of the brake on the throttle, or the drift key, while turning. Steering in tightens it; straightening, lifting off or braking ends it
-    this._dab = brake > .1 && throttle > .3 ? .15 : Math.max(0, this._dab - DT);       // a dab just before turning in counts too
+    // drift: ease off and press the throttle again, tap the brake on the throttle, or pull the drift key, while turning. Steering in opens the angle,
+    // a held flick the other way links into the next slide; straightening, lifting off or braking ends it
+    this._held = steerIn * this._held > 0 || !this._held ? Math.abs(steerIn) > .25 ? this._held + Math.sign(steerIn) * DT : 0 : 0;      // how long the wheel has been turned one way: feathering the throttle alone must not start a slide
+    const jab = this.flick && Math.abs(this._held) > .18 && throttle > .1 && this._lift > .05 && this._lift < .3; this._lift = throttle < .1 && brake < .1 ? this._lift + DT : 0;
+    this._dab = jab ? .2 : brake > .1 && throttle > .3 ? .15 : Math.max(0, this._dab - DT);       // a dab just before turning in counts too
     if (!back && throttle > .3 && this._dab && Math.abs(steerIn) > .25 && !this._side) this._tap = .3; else this._tap = Math.max(0, this._tap - DT);
-    if (!this._side && !back && u > 11 && Math.abs(steerIn) > .25 && (hand > .5 || this._tap)) { this._side = Math.sign(steerIn); this._out = 0; this._hv += 1.1; }
+    if (!this._side && !back && u > 11 && Math.abs(steerIn) > .25 && (hand > .5 || this._tap)) { this._side = Math.sign(steerIn); this._out = this._flip = 0; this._hv += 1.1; }
     const into = st * this._side; if (this._tap || this._side && throttle > .3) brake = 0;
-    if (this._side) { this._out = u < 8 || throttle < .1 && !hand || inp.brake > .3 && throttle < .3 || into < -.35 ? this._out + DT * 2 : into < .1 && !hand ? this._out + DT : 0; if (this._out > .25) this._side = 0; }
-    const D = this.drift = clamp(this.drift + (this._side ? 7 : -4) * DT, 0, 1); if (this._side) this._was = this._side; const side = this._was ?? 1;
-
-    // boost: a tap lights it and it burns until empty, or until the driver brakes or lifts
-    const press = unit(inp.boost) > 0, tapped = press && !this._press; this._press = press; this.nitroT += DT;
-    if (tapped && throttle > 0 && !back) {
-      const t = this.nitroT;
-      if (!this.nitro && this.boost > .04) { this.nitro = 1; this.nitroT = 0; this._full = this.boost > .97; this._late = false; }
-      else if (this.nitro === 1 && !this._late) {
-        if (t < DOUBLE && this._full) { this.nitro = 3; this.nitroT = 0; }
-        else if (t > PERFECT[0] && t < PERFECT[1]) { this.nitro = 2; this.nitroT = 0; }
-        else if (t >= DOUBLE) this._late = true;      // one try per boost
-      }
+    if (this._side) {
+      this._out = u < 8 || inp.brake > .3 && throttle < .3 ? this._out + DT * 2 : throttle < .1 && !hand || into < .1 && into > -.35 && !hand ? this._out + DT : 0; if (this._out > .3) this._side = 0;
+      this._flip = into < -.35 ? this._flip + DT : 0; if (this._side && this._flip > .24) { this._side *= -1; this._flip = 0; this._hv += .9; }
     }
-    if (this.nitro && (this.boost <= 0 || throttle < .05 || brake > .3 || back)) { this.nitro = 0; this.nitroT = 0; }
-    if (this.nitro) this.boost = Math.max(0, this.boost - DT * BURN[this.nitro] / s.tank);
-    else if (Math.abs(u) > 3) this.boost = Math.min(1, this.boost + DT * (D > .5 ? .24 : brake > .1 ? .12 : .02));
+    const D = this.drift = clamp(this.drift + (this._side ? 7 : -4) * DT, 0, 1); if (this._side) this._was = this._side; const side = this._was ?? 1, lean = st * side;
+
+    // nitro: burns while the button is held. Sliding fills the tank, so does a rival's slipstream
+    this.nitro = unit(inp.boost) > 0 && throttle > .05 && inp.brake < .3 && !back && this.boost > (this.nitro ? 0 : .04) ? 1 : 0; this.nitroT = this.nitro ? this.nitroT + DT : 0;
+    if (this.nitro) this.boost = Math.max(0, this.boost - DT * BURN / s.tank);
+    else if (Math.abs(u) > 3) this.boost = Math.min(1, this.boost + DT * (.02 + (D > .5 ? .22 : 0) + .09 * this.wake));
 
     // along the car
     const dir = back ? -1 : 1, moving = Math.min(1, V), grip = gripAt(s, V);
-    let a = throttle * (back ? (u > -14 ? 11 : 0) : Math.max(0, pullAt(s, V) + 1.07 * s.cda * V * V / s.mass)) * dir * (1 - .12 * D);
-    if (this.nitro) a += BOOST[this.nitro] * s.nitro * throttle * Math.max(0, 1 - V / 118);
-    a -= Math.sign(u) * moving * (1.07 * s.cda * u * u / s.mass + brake * 27 + (D < .1 ? hand * 9 : 0) + (throttle < .05 ? 2.4 : 0) + Math.abs(st) * V * .03 * (1 - D) + D * 1.4 * Math.max(0, into));
+    let a = throttle * (back ? (u > -14 ? 11 : 0) : Math.max(0, pullAt(s, V) + 1.07 * s.cda * V * V / s.mass)) * dir * (1 - .12 * D); this._cut = Math.max(0, this._cut - DT); if (this._cut) a *= .25;      // the engine lets go for a moment while it changes gear
+    if (this.nitro) a += PUSH * Math.min(1, .55 + this.nitroT * .6) * s.nitro * throttle * Math.max(0, 1 - V / 118);
+    a -= Math.sign(u) * moving * (1.07 * s.cda * u * u / s.mass * (1 - .5 * this.wake) + brake * 27 + (D < .1 ? hand * 9 : 0) + (throttle < .05 ? 2.4 : 0) + Math.abs(st) * V * .03 * (1 - D) + D * 1.8 * Math.max(0, lean));
 
     // turning
-    const path = V > 2 ? Math.atan2(vx, vz) : this.yaw, slip = turnTo(path - this.yaw); this.maxTurn = Math.min(.18 * Math.abs(u), grip / Math.max(Math.abs(u), 4));
+    const path = V > 2 ? Math.atan2(vx, vz) : this.yaw, slip = turnTo(path - this.yaw); this.maxTurn = Math.min(.18 * Math.abs(u), grip * (1 + .15 * brake - .05 * throttle * fast) / Math.max(Math.abs(u), 4));      // the brakes load the nose, the throttle lifts it
     let want = -st * this.maxTurn * (u < 0 ? -1 : 1), swing = 0;
     if (Math.abs(slip) > .5 && u > 4 && D < .1) want += slip * 3;                                                       // knocked sideways: come back round
     want -= clamp(this.guide, -.4, .4) * 2.4 * (1 - Math.min(1, Math.abs(steerIn) * 1.6)) * (u > 6 ? 1 - D : 0);       // hands off, the car follows the road
     if (D > 0) {
-      swing = -side * grip * (into > 0 ? .7 + .68 * into : .7 + into) / Math.max(V, 8);                                 // the path bends tighter than plain grip allows
-      const angle = side * s.slide * (into > 0 ? .24 + .42 * into : .24 * (1 + into)) * (this._side ? 1 : 0);
-      want += (swing * (this._side ? 1 : 0) + clamp((slip - angle) * 7, -3.6, 3.6) - want) * D;
+      swing = -side * grip * (lean > 0 ? .7 + .68 * lean : .7 + lean) / Math.max(V, 8);                                 // the path bends tighter than plain grip allows
+      const angle = side * s.slide * (lean > 0 ? .24 + .42 * lean + .08 * hand : .24 * (1 + lean)) * (this._side ? 1 : 0);
+      want += (swing * (this._side ? 1 : 0) + clamp((slip - angle) * 5.5, -3.8, 3.8) - want) * D;
     }
-    this.yawRate += (want - this.yawRate) * Math.min(1, 16 * DT); this.yaw += this.yawRate * DT;
+    this.yawRate += (want - this.yawRate) * Math.min(1, (16 - 5 * Math.max(fast, D)) * DT); this.yaw += this.yawRate * DT;      // a slide swings with weight behind it
 
     // push along the nose (along the path while drifting), then let the tyres pull the path round to the nose without losing speed
     const f = this.yaw + slip * D; vx += Math.sin(f) * a * DT; vz += Math.cos(f) * a * DT;
@@ -109,17 +105,23 @@ export class Car {
     this.vx = vx; this.vz = vz; this.x += vx * DT; this.z += vz * DT; this.speed = u;
 
     // what the eye and ear get: gears, wheels, body lean
-    const k = Math.abs(u); let g = 1; while (g < 6 && k > GEARS[g] * (g < this.gear ? .9 : 1)) g++; if (!back) this.gear = g;
+    const k = Math.abs(u); let g = 1; while (g < 6 && k > GEARS[g] * (g < this.gear ? .9 : 1)) g++; if (!back) { if (g > this.gear && k > 5) this._cut = .11; this.gear = g; }
     const rev = clamp(IDLE + (RED - IDLE) * (back ? k / 14 : .32 * (g > 1) + (.97 - .32 * (g > 1)) * (k - (g > 1 ? GEARS[g - 1] * .86 : 0)) / (GEARS[g] - (g > 1 ? GEARS[g - 1] * .86 : 0))) + (k < 4 ? throttle * 3600 : 0) + (this.nitro ? 350 : 0), IDLE, RED); this.rpm += (rev - this.rpm) * .12;
     this.steerAngle = clamp(st * (.12 + .4 / (1 + k * .06)) * (1 - D) + (slip * -.8 + st * .1) * D, -.6, .6);
     const spinUp = throttle > .9 && !back && k < 10 && k > .3 ? .55 : 0, lock = brake > .8 && k > 8 ? .45 : 0;
     this.wheels.forEach((w, i) => { w.steer = i < 2 ? this.steerAngle : 0; w.spin += (u + (i > 1 ? spinUp * 14 : 0)) / s.radius * DT; w.slide = Math.max(lock, i > 1 ? Math.max(spinUp, D * clamp(V / 14, 0, 1) * .95, clamp(Math.abs(v0) / 9 - .4, 0, 1)) : 0); });
     this._ax += (a - this._ax) * DT / .07; this._ay += (-this.yawRate * u - this._ay) * DT / .07;
     // springs. +pitch = nose down, +roll = left side up (three.js rotation.x / rotation.z)
-    this._pv += ((-clamp(this._ax, -30, 30) * .0022 - this.pitch) * 110 - this._pv * 11) * DT; this.pitch += this._pv * DT;
-    this._rv += ((-clamp(this._ay, -30, 30) * .0024 - this.roll) * 110 - this._rv * 11) * DT; this.roll += this._rv * DT;
+    this._pv += ((-clamp(this._ax, -30, 30) * .0032 - this.pitch) * 110 - this._pv * 11) * DT; this.pitch += this._pv * DT;
+    this._rv += ((-clamp(this._ay, -30, 30) * .0036 - this.roll) * 110 - this._rv * 11) * DT; this.roll += this._rv * DT;
     this._hv += (-this.heave * 160 - this._hv * 14) * DT; this.heave += this._hv * DT;
   }
+}
+
+/** 0..1: how much of another car's wake this one sits in. */
+export function wakeOf(c, all) {
+  let w = 0; if (c.speed > 22) for (const o of all) { if (o === c || o.speed < 18) continue; const dx = o.x - c.x, dz = o.z - c.z, sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), al = dx * sy + dz * cy, la = Math.abs(dz * sy - dx * cy); if (al > 4 && al < 32 && la < 2.6) w = Math.max(w, Math.min(1, 1.5 - al / 24) * Math.min(1, 2.2 - la / 1.2)); }
+  return Math.max(0, w);
 }
 
 // ---- collisions ----

@@ -13,15 +13,15 @@ export class Vox {
   box(x, y, z, w, h, l, c) { for (let k = z; k < z + l; k++) for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.set(i, j, k, c); return this; }
 }
 
-/** Faces of a block model: pos (metres), nor + corner shade, col + kind, uv in cells. org is the cell that sits at the origin. */
-export function mesh(v, size, [ox, oy, oz] = [v.nx / 2, 0, v.nz / 2]) {
+/** Faces of a block model: pos (metres), nor + corner shade, col + kind, uv in cells. org is the cell that sits at the origin. plain: no corner shade, so far fewer faces. */
+export function mesh(v, size, [ox, oy, oz] = [v.nx / 2, 0, v.nz / 2], plain = false) {
   const P = [], N = [], C = [], U = [], I = [], dim = [v.nx, v.ny, v.nz], org = [ox, oy, oz], E = .02;     // E: faces overlap a hair so no gaps show between them
   for (let a = 0; a < 3; a++) {
     const b = (a + 1) % 3, c = (a + 2) % 3, B = dim[b], W = dim[c], mask = new Int32Array(B * W), q = [0, 0, 0], at = (i, j, k) => { q[a] = i; q[b] = j; q[c] = k; return v.get(q[0], q[1], q[2]); };
     for (const s of [1, -1]) for (let i = 0; i < dim[a]; i++) {
       for (let k = 0; k < W; k++) for (let j = 0; j < B; j++) {
         const id = at(i, j, k); let key = 0;
-        if (id && !at(i + s, j, k)) { key = id; for (let n = 0; n < 4; n++) { const dj = n & 1 ? 1 : -1, dk = n & 2 ? 1 : -1, e = !!at(i + s, j + dj, k), f = !!at(i + s, j, k + dk); key |= (e && f ? 0 : 3 - e - f - !!at(i + s, j + dj, k + dk)) << 8 + n * 2; } }
+        if (id && !at(i + s, j, k)) if (plain) key = id | 0xff00; else { key = id; for (let n = 0; n < 4; n++) { const dj = n & 1 ? 1 : -1, dk = n & 2 ? 1 : -1, e = !!at(i + s, j + dj, k), f = !!at(i + s, j, k + dk); key |= (e && f ? 0 : 3 - e - f - !!at(i + s, j + dj, k + dk)) << 8 + n * 2; } }
         mask[k * B + j] = key;
       }
       for (let k = 0; k < W; k++) for (let j = 0; j < B;) {

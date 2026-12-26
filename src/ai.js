@@ -28,7 +28,7 @@ const bends = () => Float64Array.from({ length: N }, (_, i) => {
 
 /** Target speed per sample: grip in the bend, then braking (backward) and power (forward) passes. */
 function profile(s) {
-  const v = new Float32Array(N), base = .84 * gripAt(s, 0), extra = .84 * (gripAt(s, 1) - gripAt(s, 0));
+  const v = new Float32Array(N), base = .81 * gripAt(s, 0), extra = .81 * (gripAt(s, 1) - gripAt(s, 0));
   for (let i = 0; i < N; i++) v[i] = Math.min(100, Math.sqrt(base / Math.max(curv[i] - extra, 1e-4)));
   for (let n = 2 * N; n >= 0; n--) { const i = mod(n), j = mod(n + 1); v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * ds * BRAKE)); }
   for (let n = 0; n <= 2 * N; n++) { const i = mod(n), j = mod(n - 1); v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * ds * Math.max(pullAt(s, v[j]), 0))); }
@@ -42,7 +42,7 @@ learn();
 
 export class Driver {
   constructor(car, { skill = .8, seed = 1 } = {}) {
-    this.car = car;
+    this.car = car; car.flick = false;
     let h = (seed * 2654435761) >>> 0;
     const rnd = () => ((h = (Math.imul(h ^ (h >>> 15), 2246822519) + 1) >>> 0) / 4294967296);
     this.pace = .9 + .09 * clamp(skill, 0, 1) + (rnd() - .5) * .015;
@@ -111,6 +111,6 @@ export class Driver {
     const throttle = clamp(e * .6 + .25, 0, 1);
     inp.brake = v > 2 ? clamp((-e - .4) * .35, 0, 1) : 0;
     inp.throttle = inp.brake > 0 ? 0 : throttle;
-    inp.boost = e > 12 && v > 28 && Math.abs(inp.steer) < .12 && car.boost > .3 ? 1 : 0;
+    inp.boost = e > (car.nitro ? 5 : 12) && v > 28 && Math.abs(inp.steer) < (car.nitro ? .3 : .12) && car.boost > (car.nitro ? .02 : .5) ? 1 : 0;
   }
 }

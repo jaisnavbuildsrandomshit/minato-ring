@@ -5,7 +5,7 @@ import { PAINTS } from './hud.js';
 import { model } from './garage.js';
 
 // Camera layers. Each view renders only what it needs.
-export const LAYER = { main: 0, mirror: 1, cube: 2, carShadow: 3, cityShadow: 4, heroShadow: 5 };
+export const LAYER = { main: 0, mirror: 1, cube: 2, carShadow: 3, propShadow: 4, heroShadow: 5, sun: 6 };
 
 const linear = hex => new THREE.Color().setStyle(hex, THREE.SRGBColorSpace).toArray();
 /** three.js geometry for a block mesh. */
@@ -19,7 +19,7 @@ export const loadCar = id => loaded[id] ??= (() => { const m = model(id), p = m.
 export class CarModel {
   constructor(data, U, hero) {
     this.meta = data.meta; this.group = new THREE.Group(); this.tilt = new THREE.Group(); this.group.add(this.tilt);
-    this.u = { uPaint: { value: new THREE.Vector3() }, uAccent: { value: new THREE.Vector3() }, uGlow: { value: new THREE.Vector3() }, uBrake: { value: 0 }, uHead: { value: 1 }, uMask: { value: hero ? 0 : 1 } };
+    this.u = { uPaint: { value: new THREE.Vector3() }, uAccent: { value: new THREE.Vector3() }, uGlow: { value: new THREE.Vector3() }, uBrake: { value: 0 }, uHead: { value: 1 } };
     const uniforms = { ...U, ...this.u }, skin = new THREE.ShaderMaterial({ uniforms, vertexShader: VOX_VS, fragmentShader: VOX_FS }), depth = new THREE.ShaderMaterial({ uniforms, vertexShader: VOX_VS, fragmentShader: 'void main() { gl_FragColor = vec4(1.); }' });
     // the player's car is left out of the reflections it carries itself
     const show = hero ? [LAYER.main, LAYER.mirror] : [LAYER.main, LAYER.mirror, LAYER.cube], cast = [hero ? LAYER.heroShadow : LAYER.carShadow];

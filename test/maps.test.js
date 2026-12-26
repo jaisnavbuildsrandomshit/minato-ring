@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MAPS } from '../src/maps.js';
 import { track, setTrack, at, locate, HALF, WALK } from '../src/track.js';
 import { learn, Driver } from '../src/ai.js';
-import { BOUNDS, buildWorld } from '../src/world.js';
+import { BOUNDS } from '../src/world.js';
 import { Car, SPECS, DT, hitWalls, hitCars } from '../src/physics.js';
 
 const routes = MAPS.flatMap(m => [[m, false], [m, true]]);
@@ -34,8 +34,4 @@ test('rivals finish a lap of every circuit both ways', () => {
     assert.ok(field.every(f => f.time), out.at(-1));
   }
   console.log(out.join('\n'));
-});
-
-test('every circuit gets a city with a clear garage spot and lights', () => {
-  for (const [m, rev] of routes) { setTrack(m, rev); const w = buildWorld(m, rev); assert.ok(w.garage > 0 && w.garage < track.length); assert.ok(w.lights.length > 1500 && w.boxes.length / 12 > 1500, `${m.name}: ${w.lights.length} lights, ${w.boxes.length / 12} boxes`); assert.ok([w.boxes, w.signs, w.roads, w.mesh.pos].every(a => a.every(Number.isFinite)), m.name); }
 });

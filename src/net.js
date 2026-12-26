@@ -4,7 +4,7 @@
 import { Peer } from 'peerjs';
 import { SEATS, seat, num, cleanCode, cleanPlayer, cleanRace, cleanState } from './wire.js';
 
-const PREFIX = 'mr1-', LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const PREFIX = 'mr2-', LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const REASON = { 'peer-unavailable': 'No room with that code. Check it with the host.', 'browser-incompatible': 'This browser cannot make direct connections.' };
 const why = e => REASON[e?.type] ?? 'Could not reach the room service. Check your connection and try again.';
 

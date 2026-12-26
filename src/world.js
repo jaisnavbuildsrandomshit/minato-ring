@@ -17,12 +17,13 @@ const SHOP = [[1, .72, .42], [1, .8, .55], [.8, .92, 1], [1, .58, .3], [.65, .95
 
 // ---------- occupancy raster: building heights on a 2 m grid, used for placement and for light occlusion ----------
 const G = 2, GX = Math.ceil((BOUNDS.x1 - BOUNDS.x0) / G), GZ = Math.ceil((BOUNDS.z1 - BOUNDS.z0) / G);
-const height = new Float32Array(GX * GZ), canopy = new Float32Array(GX * GZ);       // canopy: tree tops, which only the sun cares about
+const height = new Float32Array(GX * GZ);
 const heightAt = (x, z) => { const i = Math.floor((x - BOUNDS.x0) / G), j = Math.floor((z - BOUNDS.z0) / G); return i < 0 || j < 0 || i >= GX || j >= GZ ? 0 : height[j * GX + i]; };
 
 export function buildWorld(map, reverse = false) {
-  const city = map.city, leaf = map.leaf ?? 'green', open = map.mood.open ?? 1, first = !!map.viaduct && !reverse; seed = map.seed ?? [...map.id].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) | 0, reverse ? 5 : 3); height.fill(0); canopy.fill(0);
+  const city = map.city, leaf = map.leaf ?? 'green', open = map.mood.open ?? 1, first = !!map.viaduct && !reverse; seed = map.seed ?? [...map.id].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) | 0, reverse ? 5 : 3); height.fill(0);
   [VIADUCT[0], VIADUCT[1]] = first ? map.viaduct : (map.via ?? (map.viaduct ? [.44, .55] : [0, 0])).map(v => v * track.length);
+  const far = Math.max(...track.X), sea = city.sea ? far + 44 : 1e5, paint = () => city.hues ? (pick(city.hues) + .5 + 10 * Math.floor(rnd() * 7)) / 73.1 : rnd();       // the beach starts behind the easternmost street; paint picks one of the shader's ten house colours
   const boxes = [], signs = [], lights = [], roads = [];
   const mesh = { pos: [], nor: [], uv: [], mat: [], col: [], idx: [] };       // merged static geometry
   const props = [], prop = (m, x, y, z, yaw) => props.push({ m, x, y, z, yaw });
@@ -62,7 +63,7 @@ export function buildWorld(map, reverse = false) {
     const flip = p => e > 0 ? p : p.slice().reverse().map((q, i, a) => i ? [q[0], q[1], ...a[i - 1].slice(2)] : [q[0], q[1]]);
     // concrete barrier with a steel cap and a thin amber marker strip facing the road
     sweep(flip(P([[9.35, 0], [9.5, .18], [9.62, .74], [9.62, .80, [4, 5.5], [1, .56, .16]], [9.66, .98], [9.94, .98, [4, 0], [.5, .5, .52]], [10.1, .1]])), 0, L, [3, 0], [.62, .62, .64]);
-    sweep(flip(P([[10.1, .14], [HALF + WALK + 2.4, .14]])), 0, L, [1, 0], [.55, .55, .58]);
+    sweep(flip(P([[10.1, .14], city.circuit ? [12.6, .14] : [HALF + WALK + 2.4, .14]])), 0, L, [1, 0], [.55, .55, .58]);
   }
 
   // ---------- street lots ----------
@@ -77,7 +78,7 @@ export function buildWorld(map, reverse = false) {
     const tall = h > 42, style = tall ? pick([1, 1, 4, 3, 0]) : pick(city.styles), tint = pick(SHOP), accent = pick(NEON), tone = .75 + rnd() * .4;
     const podium = tall ? rr(12, 22) : h;
     cells(x, z, yaw, hx, hz, k => { height[k] = Math.max(height[k], podium); });
-    box(x, 0, z, yaw, hx, podium, hz, (tall ? pick([2, 3, 4]) : style) + (street ? .5 : 0), tint);
+    box(x, 0, z, yaw, hx, podium, hz, (tall ? pick([2, 3, 4]) : style) + (street ? .5 : 0), tint, paint());
     box(x, podium, z, yaw, hx + .18, .5, hz + .18, 10, [tone, tone, tone]);
     let top = podium, thx = hx, thz = hz;
     if (tall) {
@@ -121,39 +122,84 @@ export function buildWorld(map, reverse = false) {
     for (let k = 0; k < 3; k++) { const q = P(rr(-hx, hx), hz + .1); box(q[0], 4.4, q[1], yaw, .07, podium - 4.4, .07, 11, [.35, .35, .36]); }
   }
 
-  for (const side of [-1, 1]) for (let s = 4; s < L - 6;) {
+  if (!city.circuit) for (const side of [-1, 1]) for (let s = 4; s < L - 6;) {
     let done = 0;
     for (const w of [rr(18, 30), rr(12, 18), 10]) {
       const d = rr(15, 26), q = spot(s + w / 2, side * (HALF + WALK + .7 + d / 2)), yaw = Math.atan2(-side * q.rx, -side * q.rz);
-      if (!clear(q.x, q.z, yaw, w / 2, d / 2, HALF + WALK - .4) || !free(q.x, q.z, yaw, w / 2, d / 2)) continue;
+      if (q.x > sea - 32 || !clear(q.x, q.z, yaw, w / 2, d / 2, HALF + WALK - .4) || !free(q.x, q.z, yaw, w / 2, d / 2)) continue;
       building(q.x, q.z, yaw, w, d, rnd() < city.tall ? Math.max(42, rr(...city.high) * open) : rr(...city.low), true); done = w; break;
     }
     s += done ? done + (rnd() < .14 ? rr(5, 9) : .4) : 5;
   }
   // blocks behind the street fronts, then the far skyline
-  for (const [pitch, lo, hi, a, b] of [[36, 26, 32, 45, 190], [18, 12, 15, 14, 40]]) for (let x = BOUNDS.x0 + 20; x < BOUNDS.x1 - 20; x += pitch) for (let z = BOUNDS.z0 + 20; z < BOUNDS.z1 - 20; z += pitch) {
-    const w = rr(lo, hi), d = rr(lo, hi); if (clear(x, z, 0, w / 2, d / 2, HALF + WALK + 3) && free(x, z, 0, w / 2, d / 2)) building(x, z, 0, w, d, Math.max(12, rr(a, b) * open), false);
+  if (!city.circuit) for (const [pitch, lo, hi, a, b] of [[36, 26, 32, 45, 190], [18, 12, 15, 14, 40]]) for (let x = BOUNDS.x0 + 20; x < BOUNDS.x1 - 20; x += pitch) for (let z = BOUNDS.z0 + 20; z < BOUNDS.z1 - 20; z += pitch) {
+    const w = rr(lo, hi), d = rr(lo, hi); if (x < sea - 48 && clear(x, z, 0, w / 2, d / 2, HALF + WALK + 3) && free(x, z, 0, w / 2, d / 2)) building(x, z, 0, w, d, Math.max(12, rr(a, b) * open), false);
   }
-  for (let i = 0; i < 420; i++) { const a = rnd() * 6.2832, r = rr(640, 1700), x = 300 + Math.cos(a) * r, z = 105 + Math.sin(a) * r, w = rr(26, 60); if (x > BOUNDS.x0 - 20 && x < BOUNDS.x1 + 20 && z > BOUNDS.z0 - 20 && z < BOUNDS.z1 + 20) continue;
+  for (let i = 0; i < (city.circuit ? 150 : 420); i++) { const a = rnd() * 6.2832, r = rr(city.circuit ? 1250 : 640, 1700), x = 300 + Math.cos(a) * r, z = 105 + Math.sin(a) * r, w = rr(26, 60); if (x > BOUNDS.x0 - 20 && x < BOUNDS.x1 + 20 && z > BOUNDS.z0 - 20 && z < BOUNDS.z1 + 20 || x > sea - 60) continue;
     const h = (rr(60, 170) + (rnd() < .18 ? rr(80, 240) : 0)) * open; box(x, 0, z, rnd() * 3, w / 2, h, w / 2, pick([0, 1, 1, 4]), pick(NEON)); box(x, h, z, 0, w * .2, rr(4, 24), w * .2, 11); }
 
+  const face = (s, side) => { const q = spot(s, 0); return Math.atan2(-side * q.rx, -side * q.rz); };
+  if (city.sea) seaside();
+  if (city.circuit) openLand();
+
+  /** The beach: palms, parasols, sailing boats and a lighthouse. */
+  function seaside() {
+    for (let i = 0; i < 150; i++) { const x = rr(far + 18, sea - 3), z = rr(BOUNDS.z0, BOUNDS.z1); if (distToTrack(x, z) < 17) continue;
+      if (i % 3 === 0) prop(PROP.tree(i % 4, 'palm'), x, 0, z, rnd() * 6); else if (x > sea - 20) { const c = pick([[.95, .16, .2], [.1, .5, .95], [1, .62, .1], [.1, .7, .55], [1, .45, .65]]); box(x, 0, z, 0, .05, 2.2, .05, 11, [.8, .8, .8]); box(x, 2.1, z, 0, 1.25, .2, 1.25, 13, c); box(x, 2.3, z, 0, .6, .15, .6, 13, c); box(x + 1.4, 0, z, 0, .9, .22, .35, 10, c); if (rnd() < .5) prop(PROP.person(i % 40), x - 1.3, 0, z + .6, rnd() * 6); } }
+    for (let i = 0; i < 16; i++) { const x = sea + rr(45, 520), z = rr(BOUNDS.z0 - 200, BOUNDS.z1 + 200), a = rnd() * 6.28, c = Math.cos(a), s = Math.sin(a), k = rr(1, 2.2), sail = i % 3 ? [.95, .95, .92] : pick([[.95, .25, .2], [1, .7, .15], [.15, .5, .9]]);
+      box(x, 0, z, a, 1.1 * k, .9 * k, 3.4 * k, 10, [.92, .93, .95]); box(x, .9 * k, z, a, .8 * k, .2 * k, 2.8 * k, 10, [.5, .3, .18]); box(x, k, z, a, .07 * k, 9 * k, .07 * k, 11, [.7, .7, .7]);
+      for (let j = 0; j < 7; j++) { const w = (1 - j / 7) * 2.7 * k; box(x - s * w, (1.7 + j) * k, z - c * w, a, .06 * k, k, w, 10, sail); } }
+    const lx = sea + 60, lz = rr(-200, 420); for (let j = 0; j < 4; j++) box(lx, j * .9, lz, j, 11 - j * 2, 1.2, 9 - j * 2, 10, [.36, .35, .36]);       // the lighthouse on its rocks
+    for (let j = 0; j < 8; j++) { const w = 3.4 - j * .2; box(lx, 4 + j * 3.4, lz, 0, w, 3.4, w, 10, j % 2 ? [.9, .12, .12] : [.94, .94, .92]); } box(lx, 31.2, lz, 0, 2.6, .6, 2.6, 11, [.2, .2, .22]); box(lx, 31.8, lz, 0, 1.3, 2.4, 1.3, 20, [30, 22, 11]); box(lx, 34.2, lz, 0, 1.8, 1, 1.8, 10, [.9, .12, .12]);
+  }
+
+  /** Everything around a race track: pits, stands, floodlights, kerbs, tyre walls, hoardings, woods and hills. */
+  function openLand() {
+    const straight = (s, r) => { for (let d = -r; d <= r; d += 4) if (Math.abs(at(s + d).k) > .003) return false; return true; }, area = track.X.reduce((a, x, i) => a + x * track.Z[(i + 1) % track.N] - track.X[(i + 1) % track.N] * track.Z[i], 0), inner = area > 0 ? 1 : -1;
+    const claim = (q, yaw, hx, hz) => { if (!clear(q.x, q.z, yaw, hx, hz, HALF + 2.5) || !free(q.x, q.z, yaw, hx, hz)) return false; cells(q.x, q.z, yaw, hx, hz, k => { height[k] = Math.max(height[k], .1); }); return true; };
+    for (let s = -66; s < 80; s += 23) { const w = 22, d = 13, q = spot(s, inner * (HALF + WALK + .7 + d / 2)); if (straight(s, 12) && claim(q, face(s, inner), w / 2, d / 2)) building(q.x, q.z, face(s, inner), w, d, s === 3 ? 13 : 8.5, true); }
+    const stand = (s, side, len) => {
+      const q = spot(s, side * 18.4); if (!straight(s, len / 2) || !claim(q, q.yaw, 5.4, len / 2)) return false; const tone = pick([[.10, .42, .95], [.92, .12, .16], [1, .66, .10], [.12, .66, .48]]);
+      for (let r = 0; r < 7; r++) { const p = spot(s, side * (13.7 + r * 1.2)); box(p.x, 0, p.z, p.yaw, .6, .9 + r * .62, len / 2, 10, [.5, .51, .54]); box(p.x, .9 + r * .62, p.z, p.yaw, .28, .34, len / 2 - .4, 10, r % 2 ? tone : [.9, .91, .93]);
+        for (let a = -len / 2 + 1; a < len / 2 - .5; a += rr(.7, 2.1)) { const m = spot(s + a, side * (13.4 + r * 1.2)); prop(PROP.person(Math.floor(rnd() * 40)), m.x, .9 + r * .62, m.z, face(s, side) + rr(-.3, .3)); } }
+      const b = spot(s, side * 22.4), t = spot(s, side * 18); box(b.x, 0, b.z, b.yaw, .3, 9.4, len / 2, 10, [.62, .64, .68]); box(t.x, 9.4, t.z, t.yaw, 5, .35, len / 2 + .6, 11, [.86, .88, .92]); const e = spot(s, side * 13); box(e.x, 9.25, e.z, e.yaw, .12, .65, len / 2 + .6, 10, tone);
+      for (let a = -len / 2 + 5; a < len / 2; a += 10) { const l = spot(s + a, side * 17); box(l.x, 9.3, l.z, l.yaw, .1, .08, 1.6, 20, [16, 14, 11]); light(l.x, 8.8, l.z, [1, .93, .82], 60, 24, [0, -1, 0]); } return true;
+    };
+    for (const s of [-58, -14, 30]) stand(s, -inner, 42); for (let s = 190; s < L - 150;) s += stand(s, rnd() < .6 ? -inner : inner, 36) ? 210 : 9;
+    for (let s = 20, k = 0; s < L - 20; s += 52, k++) {      // floodlight masts
+      const e = k % 2 ? 1 : -1, b = spot(s, e * 12.8), h = spot(s, e * 11.9), f = spot(s, e * 11.6); tube([b.x, 0, b.z], [b.x, 17.4, b.z], .22, .13, [4, 0], [.5, .5, .53]); box(h.x, 15.6, h.z, h.yaw, .2, 2.6, 2.3, 11, [.25, .26, .28]);
+      for (const y of [15.85, 17.05]) for (const a of [-1.55, -.52, .52, 1.55]) box(f.x + f.tx * a, y, f.z + f.tz * a, f.yaw, .12, .9, .42, 20, [30, 31, 33]); light(h.x, 16, h.z, [.92, .96, 1], 620, 64, [-e * h.rx * .5, -.86, -e * h.rz * .5]);
+    }
+    for (let s = 0; s < L; s += 2) { const k = at(s).k; if (Math.abs(k) < .005) continue; const red = Math.floor(s / 2) % 2 ? [.88, .07, .09] : [.93, .93, .93];      // kerbs on both edges of a bend, tyres behind its outer wall
+      for (const e of [-1, 1]) { const q = spot(s, e * 8.75); box(q.x, 0, q.z, q.yaw, .55, .035, 1.03 + Math.abs(k) * 9, 10, red); }
+      if (Math.abs(k) > .011) { const q = spot(s, -Math.sign(k) * 10.75); for (let j = 0; j < 3; j++) box(q.x, .14 + j * .5, q.z, q.yaw, .5, .46, .92, 10, j === 1 ? red : [.035, .035, .04]); } }
+    for (let s = 70; s < L - 60; s += 13) for (const e of [-1, 1]) { const q = spot(s, e * 11.4); if (!straight(s, 8) || rnd() < .3 || distToTrack(q.x, q.z) < 11) continue; box(q.x, 0, q.z, face(s, e), 5.1, 1.25, .1, 11, [.3, .3, .32]); sign(q.x - e * q.rx * .1, 2.02, q.z - e * q.rz * .1, face(s, e), 9.8, 1.7, .2, 0, cell(FASCIAS), pick(NEON)); light(q.x - e * q.rx * 1.5, 2, q.z - e * q.rz * 1.5, pick(NEON), 14, 16, [-e * q.rx, 0, -e * q.rz]); }
+    for (let i = 0; i < 3600; i++) { const x = rr(BOUNDS.x0, Math.min(BOUNDS.x1, sea - 30)), z = rr(BOUNDS.z0, BOUNDS.z1), w = Math.sin(x * .021 + seed % 7) + Math.sin(z * .026 + x * .011) + Math.sin(z * .06 - x * .043) * .6; if (w < (i % 9 ? .8 : -.6) || distToTrack(x, z) < 17.5 || !free(x, z, 0, 2, 2)) continue;
+      if (city.rocks && i % 5) { if (i % 3) continue; const a = rnd() * 3, c = city.hill.map(v => v * rr(.7, 1)), k = rr(.6, 2.6); if (i % 2) { box(x, 0, z, a, k, k * 1.1, k * .8, 10, c); box(x + k * .4, k * 1.1, z, a + .4, k * .6, k * .6, k * .5, 10, c); } else { const g = [.16, .36, .17], h = 2 + k; box(x, 0, z, a, .32, h, .32, 10, g); for (const e of [-1, 1]) { const u = Math.cos(a) * e, v = -Math.sin(a) * e, y = h * (.4 + .12 * e); box(x + u * .75, y, z + v * .75, a, .5, .5, .26, 10, g); box(x + u * 1.1, y + .5, z + v * 1.1, a, .26, 1.1, .26, 10, g); } } continue; }
+      prop(PROP.tree(i % 4, i % 7 ? leaf : 'green'), x, 0, z, rnd() * 6); if (i % 5 === 0) prop(PROP.hedge(i % 3, leaf), x + 3, -.4, z + 2, rnd() * 6); }
+    for (let i = 0; i < 7; i++) { const x = rr(-60, 660), z = rr(-320, 540), y = rr(55, 130), c = pick([[.95, .16, .2], [.1, .42, .95], [1, .62, .08], [.5, .2, .85]]);       // hot-air balloons
+      [2.4, 4.6, 6.4, 7.6, 8, 8, 7.2, 5.6, 3.2].forEach((r, j) => { box(x, y + 6 + j * 2, z, 0, r, 2, r * .62, 10, j % 3 === 1 ? [.96, .95, .92] : c); box(x, y + 6 + j * 2, z, 0, r * .62, 1.98, r, 10, j % 3 === 1 ? [.96, .95, .92] : c); }); box(x, y, z, 0, 1.3, 1.9, 1.3, 10, [.45, .28, .15]); for (const u of [-1.2, 1.2]) for (const v of [-1.2, 1.2]) box(x + u, y + 1.9, z + v, 0, .07, 4.4, .07, 11, [.3, .3, .3]); }
+    for (let i = 0; i < 95; i++) { const a = rnd() * 6.2832, r = rr(700, 1350), w = rr(70, 190), x = 300 + Math.cos(a) * r, z = 105 + Math.sin(a) * r; if (x + w > BOUNDS.x0 && x - w < BOUNDS.x1 && z + w > BOUNDS.z0 && z - w < BOUNDS.z1 || x + w > sea - 60) continue;
+      let y = 0, hw = w, hd = w * rr(.6, 1); const v = rr(.8, 1.15), yaw = rnd() * 3; for (let j = 0, m = 4 + Math.floor(rnd() * 4); j < m; j++) { const h = Math.round(rr(5, 6 + r * .016)); box(x + rr(-6, 6), y, z + rr(-6, 6), yaw, hw, h, hd, 10, city.hill.map(c => c * v * (.86 + j * .05))); y += h; hw *= rr(.68, .86); hd *= rr(.68, .86); } }
+  }
+
   // ---------- trees, crowds and street clutter ----------
-  const face = (s, side) => { const q = spot(s, 0); return Math.atan2(-side * q.rx, -side * q.rz); }, overhead = s => inTunnel(s) || inTunnel(s + 6) || inTunnel(s - 6);
+  const overhead = s => inTunnel(s) || inTunnel(s + 6) || inTunnel(s - 6);
   for (let s = 5; s < L - 5; s += 9) for (const side of [-1, 1]) {
-    if (overhead(s)) continue; const roll = rnd();
-    if (roll < city.trees) { const q = spot(s + rr(-1.5, 1.5), side * 12.7); if (distToTrack(q.x, q.z) < 12) continue; prop(PROP.tree(Math.floor(rnd() * 4), rnd() < .85 ? leaf : 'green'), q.x, .14, q.z, Math.floor(rnd() * 4) * Math.PI / 2 + q.yaw); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const i = Math.floor((q.x + a * 1.2 - BOUNDS.x0) / G), j = Math.floor((q.z + b * 1.2 - BOUNDS.z0) / G); if (i >= 0 && j >= 0 && i < GX && j < GZ) canopy[j * GX + i] = 5.5; } }
+    if (overhead(s)) continue; const roll = city.circuit ? 9 : rnd();
+    if (roll < city.trees) { const q = spot(s + rr(-1.5, 1.5), side * 12.7); if (distToTrack(q.x, q.z) < 12) continue; prop(PROP.tree(Math.floor(rnd() * 4), rnd() < .85 ? leaf : 'green'), q.x, .14, q.z, Math.floor(rnd() * 4) * Math.PI / 2 + q.yaw); }
     else if (roll < city.trees + .16) { const q = spot(s, side * 13.9), n = 1 + Math.floor(rnd() * 3); for (let k = 0; k < n; k++) { const p = spot(s + k * 1.2, side * 13.9); prop(PROP.machine(Math.floor(rnd() * 4)), p.x, .14, p.z, face(s, side)); } light(q.x - side * q.rx, 1.5, q.z - side * q.rz, [.75, .92, 1], 7 * n, 10, [-side * q.rx, 0, -side * q.rz]); }
     else if (roll < city.trees + .24) { const q = spot(s, side * 13.4); prop(PROP.crates(Math.floor(rnd() * 5)), q.x, .14, q.z, face(s, side)); }
     else if (roll < city.trees + .32) { const q = spot(s, side * 12); prop(PROP.scooter(Math.floor(rnd() * 4)), q.x, .14, q.z, face(s, side) + rr(-.5, .5)); }
     else if (roll < city.trees + .38) { const q = spot(s, side * 12.8); prop(PROP.stall(Math.floor(rnd() * 3)), q.x, .14, q.z, face(s, side)); light(q.x - side * q.rx * 1.2, 1.9, q.z - side * q.rz * 1.2, [1, .5, .2], 16, 14); }
     else if (roll < city.trees + .5) { const q = spot(s, side * 11.2); prop(PROP.hedge(Math.floor(rnd() * 3), leaf), q.x, .14, q.z, q.yaw + Math.PI / 2); }
-    const fans = Math.abs(wrap(s + 70) - 70) < 75 ? 7 : rnd() < .3 ? 1 + Math.floor(rnd() * 5) : 0;       // the crowd gathers at the line
+    const fans = city.circuit ? 0 : Math.abs(wrap(s + 70) - 70) < 75 ? 7 : rnd() < .3 ? 1 + Math.floor(rnd() * 5) : 0;       // the crowd gathers at the line
     for (let k = 0; k < fans; k++) { const q = spot(s + rr(-4, 4), side * rr(10.7, 11.9)); prop(PROP.person(Math.floor(rnd() * 40)), q.x, .14, q.z, face(s, side) + rr(-.5, .5)); }
   }
 
   // ---------- street lamps ----------
   for (let s = 12, k = 0; s < L - 10; s += 27, k++) {
-    if (inTunnel(s)) continue;
+    if (inTunnel(s) || city.circuit) continue;
     const e = k % 2 ? 1 : -1, b = spot(s, e * 10.5), t = spot(s, e * 9.9, 8.6), h = spot(s, e * 6.2, 9.1), cool = Math.sin(s * .0043) > city.cool, col = cool ? [.78, .9, 1] : [1, .69, .40];
     tube([b.x, 0, b.z], [b.x, 7.4, b.z], .13, .08, [4, 0], [.3, .3, .32]); tube([b.x, 7.4, b.z], [t.x, 8.6, t.z], .08, .07, [4, 0], [.3, .3, .32]); tube([t.x, 8.6, t.z], [h.x, 9.1, h.z], .07, .05, [4, 0], [.3, .3, .32]);
     box(h.x, 9.02, h.z, b.yaw, .55, .1, .2, 11, [.2, .2, .22]); box(h.x, 8.985, h.z, b.yaw, .46, .035, .15, 20, col.map(v => v * 26));
@@ -173,7 +219,7 @@ export function buildWorld(map, reverse = false) {
 
   // ---------- skybridges, gantries, chevrons, cables, lanterns ----------
   const bridges = first ? [150, 420, 905, 1105, 1690, 1930, 2210, 2520] : [], signsAt = first ? [300, 560, 1020, 1760, 2380] : [];
-  if (!first) for (let s = 140, k = 0; s < L - 90; s += rr(95, 170), k++) if (s < VIADUCT[0] - 12 || s > VIADUCT[1] + 12) (k % 2 ? signsAt : bridges).push(s);
+  if (!first) for (let s = 140, k = 0; s < L - 90; s += rr(95, 170), k++) if (s < VIADUCT[0] - 12 || s > VIADUCT[1] + 12) if (k % 2) signsAt.push(s); else if (!city.circuit) bridges.push(s);
   for (const s of bridges) { const p = spot(s, 0); box(p.x, 10, p.z, p.yaw, HALF + WALK + 1.5, 4.2, 2.1, 1, pick(NEON)); box(p.x, 9.7, p.z, p.yaw, HALF + WALK + 1.5, .3, 2.3, 11, [.35, .35, .37]);
     for (let l = -12; l <= 12; l += 4) { const q = spot(s, l); box(q.x, 9.64, q.z, p.yaw, .8, .05, .08, 20, [9, 7.4, 5]); light(q.x, 9.3, q.z, [1, .82, .55], 24, 20, [0, -1, 0]); } }
   for (const [s, id] of [[0, 0], ...signsAt.map((s, i) => [s, 1 + i % 5])]) {
@@ -195,15 +241,7 @@ export function buildWorld(map, reverse = false) {
   // the garage shot: a straight stretch of street with nothing overhead
   let garage = first && map.garage; for (let s = L * .3; !garage && s < L; s += 4) if (!inTunnel(s) && !inTunnel(s + 30) && [-20, 0, 20, 40].every(d => Math.abs(at(s + d).k) < .003) && bridges.every(b => Math.abs(b - s) > 26)) garage = s;
   const attr = a => new Float32Array(a);
-  return { garage: garage || 80, props: merge(props), shade: shadeMap(map.mood.sun), boxes: attr(boxes), signs: attr(signs), lights, roads: attr(roads), mesh: { pos: attr(mesh.pos), nor: attr(mesh.nor), uv: attr(mesh.uv), mat: attr(mesh.mat), col: attr(mesh.col), idx: new Uint32Array(mesh.idx) } };
-}
-
-/** Height below which each square metre is in the shadow of the city: one sweep away from the sun. */
-export function shadeMap([az, el]) {
-  const W = MAP.nx, H = MAP.nz, out = new Float32Array(W * H), sx = Math.sin(az), sz = Math.cos(az), big = Math.max(Math.abs(sx), Math.abs(sz)), dx = sx / big, dz = sz / big, drop = Math.tan(el) / big, alongX = Math.abs(sx) >= Math.abs(sz), tall = (x, z) => { const i = Math.min(GX - 1, x / G | 0), j = Math.min(GZ - 1, z / G | 0), k = j * GX + i; return Math.max(height[k], canopy[k]); };
-  const A = alongX ? W : H, B = alongX ? H : W, step = alongX ? dx : dz, lean = alongX ? dz : dx;                // walk from the sunny side, each line reading the one before it
-  for (let n = 0; n < A; n++) { const a = step > 0 ? A - 1 - n : n; for (let b = 0; b < B; b++) { const x = alongX ? a : b, z = alongX ? b : a; let h = 0; if (n) { const pa = a + (step > 0 ? 1 : -1), pb = b + lean, i = Math.floor(pb), f = pb - i, q = k => k < 0 || k >= B ? 0 : out[alongX ? k * W + pa : pa * W + k]; h = q(i) * (1 - f) + q(i + 1) * f - drop; } out[z * W + x] = Math.max(h, tall(x, z)); } }
-  return out;
+  return { garage: garage || 80, land: city.land ?? (city.sea ? [.25, .25, .25] : null), sea, open: !!city.circuit, props: merge(props), area: [Math.min(...track.X) - 45, Math.min(...track.Z) - 45, Math.max(...track.X) + 45, Math.max(...track.Z) + 45], boxes: attr(boxes), signs: attr(signs), lights, roads: attr(roads), mesh: { pos: attr(mesh.pos), nor: attr(mesh.nor), uv: attr(mesh.uv), mat: attr(mesh.mat), col: attr(mesh.col), idx: new Uint32Array(mesh.idx) } };
 }
 
 // ---------- light bake: a 3D grid of coloured light with its main direction, plus a fine map for the ground ----------

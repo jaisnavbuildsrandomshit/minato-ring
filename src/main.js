@@ -3,12 +3,13 @@ import * as THREE from 'three';
 import './hud.css';
 import { track, setTrack, at, locate, HALF } from './track.js';
 import { MAPS, mapById } from './maps.js';
+import { skyAt, startOf, DAY } from './sky.js';
 import { reseedSigns } from './signs.js';
 import { buildWorld, bakeLight, inTunnel } from './world.js';
 import { Renderer, QUALITY, PUFFS } from './render.js';
 import { NCARS } from './shaders.js';
 import { loadCar, CarModel } from './cars.js';
-import { Car, SPECS, DT, PERFECT, hitWalls, hitCars } from './physics.js';
+import { Car, SPECS, DT, hitWalls, hitCars, wakeOf } from './physics.js';
 import { Driver, learn } from './ai.js';
 import { save, keep, buy, levelsOf, tune, prize } from './upgrades.js';
 import { Room } from './net.js';
@@ -28,7 +29,7 @@ async function loadMap(id, rev) {
   const m = mapById(id); if (place.id === m.id && place.rev === rev) return;
   mode = 'busy'; hud.screen('loading'); hud.loading(.04, `Building ${m.name}`); R.cpu = null; await new Promise(r => setTimeout(r, 30));
   reseedSigns(); if (place.id || rev || m !== MAPS[0]) { setTrack(m, rev); learn(); }   // the first map is ready from the start
-  const w = buildWorld(m, rev); R.addWorld(w); R.setShade(w.shade); R.setMood(m.mood); hud.drawMap(); place = { id: m.id, rev, garage: w.garage }; R.cubeReady = false; const shaders = place.warm = R.warm(cam);
+  const w = buildWorld(m, rev); R.setMood(skyAt(m.mood, startOf(m.mood))); R.addWorld(w); hud.drawMap(); place = { id: m.id, rev, mood: m.mood, garage: w.garage }; R.cubeReady = false; const shaders = place.warm = R.warm(cam);
   hud.loading(.25, 'Lighting the streets'); R.setLight(await bakeLight(w.lights, p => hud.loading(.25 + p * .55))); hud.loading(.85, 'Warming up'); await shaders;
 }
 
@@ -120,10 +121,11 @@ function respawn(c) { const q = locate(c.body.x, c.body.z), p = at(q.s), b = c.b
 const probeFor = c => (x, z) => locate(x, z, c.hint);
 function step() {
   if (!race.hold) race.t += DT; const go = race.t >= 0; talk();
+  race.bodies ??= cars.map(k => k.body);
   for (const c of cars) {
-    const inp = c.body.input;
+    const inp = c.body.input; if (!c.remote) c.body.wake += (wakeOf(c.body, race.bodies) - c.body.wake) * .04;
     if (c.remote) follow(c); else {
-    if (c.driver) { c.tick = (c.tick ?? 0) + 1; if (c.tick % 2 === 0) c.driver.update(DT * 2, race.bodies ??= cars.map(k => k.body)); } else if (c.done) { (c.auto ??= new Driver(c.body, { skill: .4, seed: 3 })).update(DT, race.bodies); inp.throttle *= .6; } else if (mode === 'paused') Object.assign(inp, { steer: 0, throttle: 0, brake: 0, handbrake: 0, boost: 0 }); else drive(inp);
+    if (c.driver) { c.tick = (c.tick ?? 0) + 1; if (c.tick % 2 === 0) c.driver.update(DT * 2, race.bodies); } else if (c.done) { (c.auto ??= new Driver(c.body, { skill: .4, seed: 3 })).update(DT, race.bodies); inp.throttle *= .6; } else if (mode === 'paused') Object.assign(inp, { steer: 0, throttle: 0, brake: 0, handbrake: 0, boost: 0 }); else drive(inp);
     if (!go) { inp.throttle = 0; inp.brake = 0; inp.handbrake = 1; c.body.vx = c.body.vz = c.body.yawRate = 0; }
     c.body.step(); c.near ??= probeFor(c); const hit = hitWalls(c.body, c.near); if (hit > .8) impact(c, hit, null); }
     const q = locate(c.body.x, c.body.z, c.hint); let ds = q.s - c.s; if (ds > track.length / 2) ds -= track.length; if (ds < -track.length / 2) ds += track.length; c.hint = q.i; c.s = q.s; c.lat = q.lat; c.prog += ds; c.along = c.body.vx * q.tx + c.body.vz * q.tz;
@@ -138,7 +140,8 @@ function flair() {
   const b = hero.body, v = Math.hypot(b.vx, b.vz);
   if (b.drift > .5 && v > 9 && hero.along > 0) { race.slide += DT * v * (1.5 + Math.abs(b.steerAngle) * 3); race.calm = 0; }
   else if (race.slide && (race.calm += DT) > .5) { const n = Math.round(race.slide / 10) * 10; race.slide = 0; if (n >= 50 && race.t - (race.touched ?? -9) > 1) style(n > 600 ? `Huge drift, ${n}` : `Drift, ${n}`, n, 0); }
-  if (b.nitro !== race.nitro) { if (b.nitro === 2) hud.pop('Perfect boost'); if (b.nitro === 3) hud.pop('Full boost'); if (b.nitro) audio.boost?.(b.nitro); race.nitro = b.nitro; }
+  if (b.nitro && !race.nitro && race.t - (race.lit ?? -9) > .6) { race.lit = race.t; audio.boost(1); } race.nitro = b.nitro;
+  race.tow = b.wake > .6 ? (race.tow ?? 0) + DT : 0; if (race.tow > .5 && race.t - (race.towed ?? -9) > 6) { race.towed = race.t; hud.pop('Slipstream'); }
   for (const c of cars) { if (c === hero) continue; let gap = c.s - hero.s; if (gap > track.length / 2) gap -= track.length; if (gap < -track.length / 2) gap += track.length; const side = Math.abs(c.lat - hero.lat); if (c.gap > 0 && gap <= 0 && gap > -4 && side < 3.5 && hero.along - (c.along ?? 0) > 6 && race.t - (c.touched ?? -9) > 1.2) style('Near miss', 100, .12); c.gap = gap; }
 }
 function impact(c, v, other) {
@@ -157,11 +160,11 @@ function results() {
 // ---------- spray, tyre smoke and sparks ----------
 function effects(dt) {
   for (const c of cars) { const b = c.body, v = Math.abs(b.speed), fx = Math.sin(b.yaw), fz = Math.cos(b.yaw); if (Math.hypot(b.x - cam.position.x, b.z - cam.position.z) > 90) continue;
-    c.spray = (c.spray ?? 0) + dt * clamp((v - 9) * 1.5, 0, 75) * (inTunnel(c.s) ? .3 : 1); const slide = Math.max(b.wheels[2].slide, b.wheels[3].slide); c.smoke = (c.smoke ?? 0) + dt * (slide > .35 && v > 4 ? 120 * slide : 0);
+    c.spray = (c.spray ?? 0) + dt * clamp((v - 8) * 2.2, 0, 110) * (inTunnel(c.s) ? .3 : 1); const slide = Math.max(b.wheels[2].slide, b.wheels[3].slide); c.smoke = (c.smoke ?? 0) + dt * (slide > .35 && v > 4 ? 120 * slide : 0);
     const wheel = (i, o) => { const back = Math.random() * dt; puffs.push({ x: b.x + fz * (i ? -.95 : .95) - fx * 1.5 - b.vx * back, y: .16, z: b.z - fx * (i ? -.95 : .95) - fz * 1.5 - b.vz * back, vx: b.vx * o.k + (Math.random() - .5) * 1.4, vy: o.up * (.5 + Math.random()), vz: b.vz * o.k + (Math.random() - .5) * 1.4, t: 0, spark: 0, ...o }); };
     const g = c.model.u.uGlow.value, haze = [.55 + g.x * .45, .55 + g.y * .45, .55 + g.z * .45], wet = R.U.uRain.value * R.U.uDamp.value;
-    for (; c.spray > 1; c.spray--) if (Math.random() < wet) wheel(Math.random() < .5, { k: .55, up: 1.2 + v * .03, r: .02 + Math.random() * .03, g: 0, l: .3 + Math.random() * .2, fall: 9, c: [.62, .72, .85] }); for (; c.smoke > 1; c.smoke--) wheel(Math.random() < .5, { k: .22, up: 1, r: .05 + Math.random() * .07, g: .24, l: .5 + Math.random() * .6, c: haze });
-    if (b.nitro) for (const e of [-.42, .42]) for (let i = 0, n = Math.min(6, Math.ceil(dt * 150)); i < n; i++) puffs.push({ x: b.x - fx * (b.spec.length / 2 + .1 + i / n * .5) - fz * e, y: .46 + (Math.random() - .5) * .1, z: b.z - fz * (b.spec.length / 2 + .1 + i / n * .5) + fx * e, vx: b.vx - fx * (5 + Math.random() * 9) + Math.random() - .5, vy: Math.random() * .8, vz: b.vz - fz * (5 + Math.random() * 9) + Math.random() - .5, r: .10 + .03 * b.nitro, g: -.25, l: .10 + .06 * b.nitro, t: 0, spark: 1, flame: 1, c: [[.2, .65, 1], [1, .75, .3], [.9, .3, 1]][b.nitro - 1] }); }
+    for (; c.spray > 1; c.spray--) if (Math.random() < wet) wheel(Math.random() < .5, { k: .55, up: 1.2 + v * .03, r: .02 + Math.random() * .035, g: .05, l: .3 + Math.random() * .25, fall: 9, c: [.62, .72, .85] }); for (; c.smoke > 1; c.smoke--) wheel(Math.random() < .5, { k: .22, up: 1, r: .05 + Math.random() * .07, g: .24, l: .5 + Math.random() * .6, c: haze });
+    if (b.nitro) for (const e of [-.42, .42]) for (let i = 0, n = Math.min(6, Math.ceil(dt * 150)); i < n; i++) puffs.push({ x: b.x - fx * (b.spec.length / 2 + .1 + i / n * .5) - fz * e, y: .46 + (Math.random() - .5) * .1, z: b.z - fz * (b.spec.length / 2 + .1 + i / n * .5) + fx * e, vx: b.vx - fx * (5 + Math.random() * 9) + Math.random() - .5, vy: Math.random() * .8, vz: b.vz - fz * (5 + Math.random() * 9) + Math.random() - .5, r: .12 + .03 * Math.min(1, b.nitroT), g: -.25, l: .11 + .08 * Math.min(1, b.nitroT), t: 0, spark: 1, flame: 1, c: i % 3 ? [.2, .6, 1] : [.75, .5, 1] }); }
   if (puffs.length > PUFFS) puffs.splice(0, puffs.length - PUFFS); let n = 0; const P = R.puffP.array, Q = R.puffQ.array;
   puffs = puffs.filter(p => (p.t += dt) < p.l);
   for (const p of puffs) { p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.flame) { /* burns straight back */ } else if (p.spark) { p.vy -= 9.8 * dt; if (p.y < .03) { p.y = .03; p.vy *= -.4; } } else { p.vx *= 1 - dt * 2.2; p.vz *= 1 - dt * 2.2; p.vy -= (p.fall ?? 0) * dt; } p.r = Math.max(.01, p.r + p.g * dt); const left = 1 - p.t / p.l; P.set([p.x, p.y, p.z, p.r * 2 * Math.min(1, left * 2.2, p.t * 25 + .3)], n * 4); Q.set([...p.c, p.spark], n * 4); n++; }
@@ -175,24 +178,36 @@ function camera(dt) {
   if (mode === 'menu' || mode === 'busy') { orbit += dt * (calm ? 0 : .055); const a = .62 + Math.sin(orbit) * .5, asp = innerWidth / innerHeight, wide = asp > 1.15, d = 6.2 * Math.max(1, (wide ? 1.75 : 1.05) / asp); eye.set(b.x + Math.sin(b.yaw + a) * d, 1.5 + .3 * Math.sin(orbit * .7), b.z + Math.cos(b.yaw + a) * d); look.set(b.x, .62, b.z); cam.position.copy(eye); cam.up.set(0, 1, 0); cam.lookAt(look); cam.fov = 44; cam.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth * .16 : 0, wide ? 0 : innerHeight * .2, innerWidth, innerHeight); return; }
   if (cam.view?.enabled) cam.clearViewOffset();
   if (mode === 'finish') { orbit += dt * .22; eye.set(b.x + Math.sin(b.yaw + 2.6 + orbit) * 8, 2, b.z + Math.cos(b.yaw + 2.6 + orbit) * 8); cam.position.lerp(eye, ease(dt, 2.5)); look.lerp(want.set(b.x, .8, b.z), ease(dt, 8)); cam.up.set(0, 1, 0); cam.lookAt(look); cam.fov += (50 - cam.fov) * ease(dt, 2); cam.updateProjectionMatrix(); return; }
-  const travel = v > 3 && b.speed > 0 ? Math.atan2(b.vx, b.vz) : b.yaw; let slip = travel - b.yaw; slip = Math.atan2(Math.sin(slip), Math.cos(slip)); const target = b.yaw + clamp(slip, -.6, .6) * .55; let d = target - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw = camReady ? camYaw + d * ease(dt, 7.5) : b.yaw;
-  const s = Math.sin(camYaw), c = Math.cos(camYaw), far = [6.7, 9][view] ?? 0, up = [2.6, 3.5][view] ?? 0, amp = calm ? 0 : shake * .16 + v01 * v01 * .012, j = k => (Math.sin(time * 41 + k * 9) + Math.sin(time * 67.3 + k * 5)) * .5 * amp;
+  const travel = v > 3 && b.speed > 0 ? Math.atan2(b.vx, b.vz) : b.yaw; let slip = travel - b.yaw; slip = Math.atan2(Math.sin(slip), Math.cos(slip)); const target = b.yaw + clamp(slip, -.8, .8) * .72;      // in a slide the camera looks where the car is going, not where it points
+   let d = target - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw = camReady ? camYaw + d * ease(dt, 6.4) : b.yaw;
+  const s = Math.sin(camYaw), c = Math.cos(camYaw), far = [5.7, 8.4][view] ?? 0, up = [2.02, 3.1][view] ?? 0, burn = Math.min(1, b.nitroT * 2.5), amp = calm ? 0 : shake * .16 + v01 * v01 * .014 + burn * .012, j = k => (Math.sin(time * 41 + k * 9) + Math.sin(time * 67.3 + k * 5)) * .5 * amp;
   if (view === 2) { const S = Math.sin(b.yaw), C = Math.cos(b.yaw); const up = hero.model.meta.eye; eye.set(b.x + S * 1.25, up + b.heave + j(1) * .4, b.z + C * 1.25); aim.set(eye.x + S * 20, up - .17 - b.pitch * 12, eye.z + C * 20); cam.position.copy(eye); look.copy(aim); }
-  else { const back = far + v01 * 1.15 + (b.input.brake > .2 ? -.35 : 0) + [0, .5, .8, 1.15][b.nitro] - b.drift * .35; cam.userData.back = camReady && cam.userData.back ? cam.userData.back + (back - cam.userData.back) * ease(dt, 3) : back; eye.set(b.x - s * cam.userData.back, up - v01 * .22 + j(1), b.z - c * cam.userData.back); const q = locate(eye.x, eye.z, hero.hint), m = HALF + .1; if (Math.abs(q.lat) > m) { const e = q.lat - Math.sign(q.lat) * m; eye.x += q.tz * e; eye.z -= q.tx * e; } cam.position.copy(eye); cam.position.x += j(2); aim.set(b.x + s * 8, 1.2 - v01 * .1, b.z + c * 8); look.copy(aim); }
-  lean += ((calm ? 0 : clamp(b.yawRate * v * .0016, -.035, .035)) - lean) * ease(dt, 4); cam.up.set(Math.cos(camYaw) * lean, 1, -Math.sin(camYaw) * lean); cam.lookAt(look); const fov = (view === 2 ? 70 : 60) + v01 * (calm ? 4 : 16) + (calm ? 0 : [0, 4, 7, 11][b.nitro]); cam.fov += (fov - cam.fov) * (camReady ? ease(dt, 4) : 1); cam.updateProjectionMatrix(); camReady = true; shake *= Math.exp(-dt * 5);
+  else { const back = far + v01 * 1.5 + clamp(b._ax * .035, -.7, .5) + burn * .8 - b.drift * .2; cam.userData.back = camReady && cam.userData.back ? cam.userData.back + (back - cam.userData.back) * ease(dt, 3) : back; eye.set(b.x - s * cam.userData.back, up - v01 * .2 + j(1), b.z - c * cam.userData.back); const q = locate(eye.x, eye.z, hero.hint), m = HALF + .1; if (Math.abs(q.lat) > m) { const e = q.lat - Math.sign(q.lat) * m; eye.x += q.tz * e; eye.z -= q.tx * e; } cam.position.copy(eye); cam.position.x += j(2); aim.set(b.x + s * 8, 1.22 - v01 * .1, b.z + c * 8); look.copy(aim); }
+  lean += ((calm ? 0 : clamp(b.yawRate * v * .0016, -.035, .035)) - lean) * ease(dt, 4); cam.up.set(Math.cos(camYaw) * lean, 1, -Math.sin(camYaw) * lean); cam.lookAt(look); const fov = (view === 2 ? 70 : 60) + v01 * (calm ? 4 : 19) + (calm ? 0 : burn * 9); cam.fov += (fov - cam.fov) * (camReady ? ease(dt, 4) : 1); cam.updateProjectionMatrix(); camReady = true; shake *= Math.exp(-dt * 5);
 }
 
 // ---------- automatic quality ----------
 const gov = { t: 0, n: 0, wait: 2 };
-function setQuality(name) { gov.tried = false; name = name[0].toUpperCase() + name.slice(1); autoQ = name === 'Auto'; R.setQuality(autoQ ? save.auto[0] : name); if (autoQ && save.auto[1] < 1) { R.scale = save.auto[1]; R.resize(); } gov.wait = 1.5; gov.t = gov.n = 0; }
+function setQuality(name) { gov.tried = false; gov.top = null; name = name[0].toUpperCase() + name.slice(1); autoQ = name === 'Auto'; R.setQuality(autoQ ? save.auto[0] : name); if (autoQ && save.auto[1] < 1) { R.scale = save.auto[1]; R.resize(); } gov.wait = 1.5; gov.t = gov.n = 0; }
 /** What ran well this time is where Auto starts next time, one step up so a bad day is not for ever. */
 function rememberAuto() { if (!autoQ || !R?.qName) return; save.auto = R.scale > .85 && R.qName !== 'Ultra' ? [R.qName === 'Medium' ? 'High' : 'Ultra', 1] : [R.qName, R.scale]; keep(); }
 function govern(dt) {
-  if (!autoQ || document.hidden) return; if (gov.wait > 0) { gov.wait -= dt; return; } gov.t += dt; if (++gov.n < 45) return; const ms = gov.t / gov.n * 1000; gov.t = gov.n = 0; const q = R.q; let s = R.scale;
+  if (!autoQ || document.hidden) return; if (gov.wait > 0) { gov.wait -= dt; return; } gov.t += dt; if (++gov.n < 45 && gov.t < .9) return; const ms = gov.t / gov.n * 1000; gov.t = gov.n = 0; const q = R.q; let s = R.scale;
+  // the screen rounds frames up to 16.7 or 33.3 ms, so one step down may show nothing: go on until it runs smoothly. If even the lowest setting changed nothing, the browser itself is holding frames back (low battery), so go back to the sharp picture
+  if (ms < 20.5) gov.top = null; else if (gov.top && R.qName === 'Medium' && s < q.min + .03) { const { ms: before, q: name, s: scale } = gov.top; gov.top = null; if (ms > before * .93) { gov.wait = gov.hold = Math.min(900, (gov.hold ?? 45) * 2); R.setQuality(name); R.scale = scale; R.resize(); return; } }
   if (ms > 20.5) s *= clamp(Math.sqrt(17 / ms), .75, .95); else if (ms < 15.2 || (ms < 17.2 && gov.calm > 5)) s *= 1.06; gov.calm = ms < 17.2 ? (gov.calm ?? 0) + 1 : 0;
-  const down = { Ultra: 'High', High: 'Medium' }[R.qName]; if (down && (s < q.min - .02 || ms > 38)) { R.setQuality(down); gov.wait = .6; return; }   // starts at the top and steps down, since a 60 Hz screen hides spare speed
+  const down = { Ultra: 'High', High: 'Medium' }[R.qName]; if (ms > 20.5 && (down || s > q.min)) gov.top ??= { ms, s: R.scale, q: R.qName };
+  if (down && (s < q.min - .02 || ms > 38)) { R.setQuality(down); if (ms < 38) { R.scale = .86; R.resize(); } gov.wait = .6; return; }   // starts at the top and steps down, since a 60 Hz screen hides spare speed
   if (s > 1.05 && R.qName === 'Medium' && gov.calm > 6 && !gov.tried) { gov.tried = true; R.setQuality('High'); R.scale = .8; R.resize(); gov.wait = 1; return; }
   s = clamp(s, q.min, 1); if (Math.abs(s - R.scale) > .03) { R.scale = s; R.resize(); gov.wait = .35; }
+}
+
+// ---------- sky ----------
+const bolt = { t: 6, f: 0 };
+function sky(dt, live) {
+  const m = skyAt(place.mood, startOf(place.mood) + Math.max(0, race?.t ?? 0) / DAY); R.setMood(m);
+  if (m.bolts > .5 && live && !calm && (bolt.t -= dt) < 0) { bolt.t = 7 + Math.random() * 11; bolt.f = 1; audio.thunder(.3 + Math.random() * 1.6); }
+  if ((bolt.f *= Math.exp(-dt * 7)) > .01) for (const [k, s] of [['uAmb', 14], ['uSky', .25], ['uCloud', 1.6]]) { const v = R.U[k].value; v.x += bolt.f * s; v.y += bolt.f * s * 1.1; v.z += bolt.f * s * 1.4; }      // one flash that fades, never a flicker
 }
 
 // ---------- frame ----------
@@ -203,22 +218,24 @@ function frame(now) {
 function tick(dt) {
   if (mode !== 'paused') time += dt; const live = mode === 'race' || mode === 'finish' || mode === 'paused' && race.online;
   if (live) { acc = Math.min(acc + dt, .1); while (acc >= DT) { step(); acc -= DT; } effects(dt); } else if (mode === 'menu') { puffs = []; R.puffs.instanceCount = 0; }
-  const b = hero.body; camera(live || mode !== 'paused' ? dt : 0); fade += (1 - fade) * ease(dt, 4);
+  const b = hero.body, ahead = live ? acc : 0; for (const c of cars) { const k = c.body; c.at = [k.x, k.z, k.yaw]; k.x += k.vx * ahead; k.z += k.vz * ahead; k.yaw += k.yawRate * ahead; }      // draw every car where it is now, not where the last whole step left it
+  camera(live || mode !== 'paused' ? dt : 0); fade += (1 - fade) * ease(dt, 4);
   cars.forEach(c => { c.model.pose(c.body, cam.position); c.model.u.uBrake.value += ((c.body.input.brake > .1 || (race && race.t < 0) ? 1 : 0) - c.model.u.uBrake.value) * ease(dt, 25); });
-  const order = [hero, ...cars.filter(c => c !== hero)]; for (let i = 0; i < NCARS; i++) { const c = order[i], A = R.U.uCarA.value[i], B = R.U.uCarB.value[i]; if (!c) { B.w = 0; continue; } A.set(c.body.x, c.body.z, c.body.yaw, mode === 'menu' ? .55 : 1); B.set(c.model.u.uBrake.value, c.body.spec.length / 2, 1, 1); }
+  const order = [hero, ...cars.filter(c => c !== hero)]; for (let i = 0; i < NCARS; i++) { const c = order[i], A = R.U.uCarA.value[i], B = R.U.uCarB.value[i]; if (!c) { B.w = 0; continue; } A.set(c.body.x, c.body.z, Math.sin(c.body.yaw), Math.cos(c.body.yaw)); B.set(c.model.u.uBrake.value, c.body.spec.length / 2, (mode === 'menu' ? .55 : 1) * R.U.uHead.value, 1); }
+  sky(dt, live);
   R.U.uTime.value = time; R.U.uLap.value = track.length; R.U.uVel.value.set(b.vx, 0, b.vz); const roof = inTunnel(hero.s) && live; R.U.uAmt.value += ((roof ? .12 : 1) * R.rain - R.U.uAmt.value) * ease(dt, 5);
-  if (live) report(dt); const v01 = clamp(Math.abs(b.speed) / 85, 0, 1); R.render(cam, b, Math.max(dt, .001), { speed01: calm ? 0 : v01, wet: view === 2 && live ? Math.min(1, R.rain) : 0, fade, blur: calm || !live ? 0 : .4 });
+  if (live) report(dt); R.render(cam, b, Math.max(dt, .001), { wet: view === 2 && live ? Math.min(1, R.rain) : 0, fade }); for (const c of cars) [c.body.x, c.body.z, c.body.yaw] = c.at;
 }
 const tag = new THREE.Vector3();
 function report(dt) {
   const b = hero.body, sorted = [...cars].sort((x, y) => (y.done ? 1e9 - y.done : y.prog) - (x.done ? 1e9 - x.done : x.prog)); race.wrong = hero.along < -3 ? race.wrong + dt : 0; const n = race.t < 0 ? Math.ceil(-race.t) : 0;
   if (race.hold && (race.nag = (race.nag ?? 0) - dt) <= 0) { race.nag = 1.2; hud.pop('Waiting for the others'); }
   if (mode === 'finish' && race.online && (race.poll = (race.poll ?? 0) + dt) > 1) { race.poll = 0; results(); }
-  const w = b.nitroT; hud.tags(race.online ? cars.filter(c => c.human && c !== hero && Math.hypot(c.body.x - b.x, c.body.z - b.z) < 120).map(c => { tag.set(c.body.x, 1.75, c.body.z).project(cam); return { name: c.name, x: (tag.x + 1) / 2 * innerWidth, y: (1 - tag.y) / 2 * innerHeight, z: tag.z }; }).filter(o => o.z < 1) : []);
+  hud.tags(race.online ? cars.filter(c => c.human && c !== hero && Math.hypot(c.body.x - b.x, c.body.z - b.z) < 120).map(c => { tag.set(c.body.x, 1.75, c.body.z).project(cam); return { name: c.name, x: (tag.x + 1) / 2 * innerWidth, y: (1 - tag.y) / 2 * innerHeight, z: tag.z }; }).filter(o => o.z < 1) : []);
   if (n !== race.shown && n <= 3) { race.shown = n; hud.countdown(n); audio.beep(n === 0); } const rpm01 = clamp(b.rpm / 8000, 0, 1); if (b.gear !== race.gear) { if (race.gear > 0 && b.gear > race.gear) audio.shift(); race.gear = b.gear; }
-  if (mode === 'race') hud.update({ kmh: Math.abs(b.speed) * 3.6, gear: b.gear, rpm01, boost: b.boost, boostMode: b.nitro === 1 && !b._late && w > PERFECT[0] && w < PERFECT[1] ? 'now' : b.nitro > 1 ? `s${b.nitro}` : '', drift: race.slide > 50 ? Math.round(race.slide / 10) * 10 : 0, lap: clamp(hero.lap + 1, 1, race.laps), laps: race.laps, position: sorted.indexOf(hero) + 1, field: cars.length, lapTime: Math.max(0, race.t - hero.lapStart), lastLap: hero.last, bestLap: Number.isFinite(hero.best) ? hero.best : 0, wrongWay: race.wrong > 1, lapS01: hero.s / track.length, dots: cars.map(c => ({ s01: c.s / track.length, x: c.body.x, z: c.body.z, me: c === hero })) });
+  if (mode === 'race') hud.update({ kmh: Math.abs(b.speed) * 3.6, gear: b.gear, rpm01, boost: b.boost, boostMode: b.nitro ? 'on' : b.wake > .5 ? 'wake' : '', drift: race.slide > 50 ? Math.round(race.slide / 10) * 10 : 0, lap: clamp(hero.lap + 1, 1, race.laps), laps: race.laps, position: sorted.indexOf(hero) + 1, field: cars.length, lapTime: Math.max(0, race.t - hero.lapStart), lastLap: hero.last, bestLap: Number.isFinite(hero.best) ? hero.best : 0, wrongWay: race.wrong > 1, lapS01: hero.s / track.length, dots: cars.map(c => ({ s01: c.s / track.length, x: c.body.x, z: c.body.z, me: c === hero })) });
   const others = cars.filter(c => c !== hero).map(c => { const dx = c.body.x - b.x, dz = c.body.z - b.z, dist = Math.hypot(dx, dz), closing = -(dx * (c.body.vx - b.vx) + dz * (c.body.vz - b.vz)) / (dist + .1); return { dist, pan: clamp((dx * -Math.cos(camYaw) + dz * Math.sin(camYaw)) / (dist + 1), -1, 1), rpm01: clamp(c.body.rpm / 8000, 0, 1), closing }; }).filter(o => o.dist < 80);
-  if (R.frame % 2) audio.update({ rpm01, throttle: b.input.throttle, speed: Math.abs(b.speed), slide: Math.max(...b.wheels.map(w => w.slide)), boost: b.nitro ? .7 + .15 * b.nitro : 0, rain: Math.min(1.4, R.rain), tunnel: inTunnel(hero.s) ? 1 : 0 }, others);
+  if (R.frame % 2) audio.update({ rpm01, throttle: b.input.throttle, speed: Math.abs(b.speed), slide: Math.max(...b.wheels.map(w => w.slide)), boost: b.nitro ? .9 : 0, rain: Math.min(1.4, R.rain), tunnel: inTunnel(hero.s) ? 1 : 0 }, others);
 }
 
 // ---------- start ----------

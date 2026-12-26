@@ -81,7 +81,7 @@ export class Audio {
     s.start(0, offset % buffer.duration);
     return s;
   }
-  #set(param, v, tc = .04) { param.setTargetAtTime(v, this.ctx.currentTime, tc); }
+  #set(param, v, tc = .04) { if (Math.abs(v - (param.last ?? 1e9)) < 1e-4 + Math.abs(v) * .003) return; param.last = v; param.setTargetAtTime(v, this.ctx.currentTime, tc); }
 
   #build() {
     const ctx = this.ctx;
@@ -240,7 +240,7 @@ export class Audio {
   // one-shot noise or tone with its own envelope; nodes are freed when the source ends
   #burst({ at = this.ctx.currentTime, dur = .1, gain = .2, type = 'bandpass', f = 1000, Q = 1, f1 = f, to = this.mix, attack = .004 }) {
     const g = this.#gain(0, to), flt = this.#filter(type, f, Q, g);
-    const src = this.#node('BufferSource', { buffer: this.noise }, flt);
+    const src = this.#node('BufferSource', { buffer: this.noise, loop: true }, flt);
     flt.frequency.setValueAtTime(f, at);
     flt.frequency.exponentialRampToValueAtTime(f1, at + dur);
     this.#env(g.gain, at, dur, gain, attack);
@@ -294,6 +294,12 @@ export class Audio {
     if (!this.ctx) return;
     this.#burst({ dur: .5 + .15 * stage, gain: .22 + .08 * stage, type: 'bandpass', f: 500, f1: 2600 + 700 * stage });
     if (stage > 1) this.#tone({ dur: .35, gain: .12, f: 440 * stage, f1: 660 * stage });
+  }
+
+  /** Thunder, some seconds after the flash. */
+  thunder(delay) {
+    if (!this.ctx) return; const at = this.ctx.currentTime + delay;
+    this.#burst({ at, dur: 2.6, gain: .5, type: 'lowpass', f: 420, f1: 60, attack: .05 }); this.#burst({ at: at + .25, dur: 1.4, gain: .3, type: 'lowpass', f: 900, f1: 90, attack: .02 });
   }
 
   beep(high) {

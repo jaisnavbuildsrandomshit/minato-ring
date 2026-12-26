@@ -17,7 +17,7 @@ export const PAINTS = [
   { name: 'Deep sea', hex: '#0f5cf0', trim: '#ffd62e', glow: '#2ab8ff' },
 ];
 // Power and weight come from SPECS; sprint is the measured 0-100 of the standard car.
-const TIPS = ['Tap the brake while turning on the throttle to swing into a drift.', 'Tap boost, then tap again when the bar turns white for a perfect boost.', 'Double-tap boost with a full bar for the strongest push.', 'Close passes and hard hits on rivals refill your boost.', 'Long drifts are worth credits. Spend them on parts in the garage.'];
+const TIPS = ['Turn in, let go of the throttle and press it again to swing into a drift.', 'Hold the other way in a drift to swing straight into the next one.', 'Drifts fill your nitro. Hold Shift to burn it.', 'Tuck in behind a rival: their slipstream pulls you along and fills your nitro.', 'Brake into a bend and the car turns harder.', 'Close passes and hard hits on rivals fill your nitro too.', 'A full day passes every eight minutes, so the light changes as you race.', 'Long drifts are worth credits. Spend them on parts in the garage.'];
 const CARS = [
   { id: 'kestrel', name: 'Kestrel', sprint: 2.1, text: 'A low wedge that goes exactly where you point it. Start here.' },
   { id: 'vanta', name: 'Vanta', sprint: 2.3, text: 'Open cockpit, tall wing and the most grip in fast corners.' },
@@ -65,7 +65,7 @@ function dialSvg() {
     <text class="gear" data-k="gear" x="200" y="318">N</text>
     <rect class="boostrail" x="140" y="342" width="120" height="6"/>
     <rect class="boost" data-k="boost" x="140" y="342" width="120" height="6"/>
-    <text class="unit" data-k="boostText" x="200" y="370">Boost</text>
+    <text class="unit" data-k="boostText" x="200" y="370">Nitro</text>
   </svg>`;
 }
 
@@ -126,7 +126,7 @@ const TEMPLATE = () => `
 
 <section class="scr maps" data-scr="maps" aria-label="Maps">
   <header><h2>Pick a map</h2><fieldset class="seg way"><legend class="sr">Direction</legend>${radios('rev', [[0, 'Forwards'], [1, 'Reversed']], 0)}</fieldset><button class="primary" data-act="closeMaps">Done</button></header>
-  <fieldset class="cards"><legend class="sr">Map</legend>${MAPS.map(m => `<label><input type="radio" name="map" value="${m.id}"><span>${outline(m.corners)}<b>${m.name}</b><em>${m.mood.name}</em></span></label>`).join('')}</fieldset>
+  <fieldset class="cards"><legend class="sr">Map</legend>${[['Race tracks', true], ['City', false]].map(([title, open]) => `<h3>${title}</h3>` + MAPS.filter(m => !!m.city.circuit === open).map(m => `<label><input type="radio" name="map" value="${m.id}"><span>${outline(m.corners)}<b>${m.name}</b><em>${m.mood.name}</em></span></label>`).join('')).join('')}</fieldset>
 </section>
 
 <section class="scr upgrades" data-scr="upgrades" aria-label="Upgrades">
@@ -172,7 +172,7 @@ const TEMPLATE = () => `
     <dt>Best</dt><dd data-k="bestLap">–:––.––</dd>
   </dl>
   <div class="map plate" data-k="map">${mapParts()}</div>
-  <div class="dial" role="img" aria-label="Speed, revs, gear and boost">${dialSvg()}</div>
+  <div class="dial" role="img" aria-label="Speed, revs, gear and nitro">${dialSvg()}</div>
   <div class="tags" data-k="tags" aria-hidden="true"></div>
   <p class="drift" data-k="drift" hidden></p>
   <p class="pop" data-k="pop" role="status" hidden></p>
@@ -190,7 +190,7 @@ const TEMPLATE = () => `
     <button class="sound" data-act="mute" aria-pressed="false">Sound on</button>
     <button data-act="menu">Back to garage</button>
     <fieldset class="seg"><legend>Quality</legend>${radios('quality2', QUALITY, 'auto')}</fieldset>
-    <dl class="keys"><dt>Drive</dt><dd>Arrow keys or WASD</dd><dt>Drift</dt><dd>Tap brake while turning on the throttle, or hold Space</dd><dt>Boost</dt><dd>Tap Shift. Tap again when the bar turns white</dd><dt>Full boost</dt><dd>Double-tap Shift with a full bar</dd><dt>Other</dt><dd>C camera, R back on track, Esc pause</dd></dl>
+    <dl class="keys"><dt>Drive</dt><dd>Arrow keys or WASD</dd><dt>Drift</dt><dd>While turning, tap the throttle off and on, tap the brake, or press Space</dd><dt>Link drifts</dt><dd>Hold the other way</dd><dt>Nitro</dt><dd>Hold Shift. Drifts and slipstream fill it</dd><dt>Other</dt><dd>C camera, R back on track, Esc pause</dd></dl>
   </div>
 </section>
 
@@ -396,7 +396,7 @@ export class Hud {
     // Shift lamps light in steps and stay solid: no strobing.
     this.#set('shiftN', rpm > .93 ? 3 : rpm > .89 ? 2 : rpm > .84 ? 1 : 0, v => k.shift.setAttribute('class', `shift n${v}`));
     this.#set('boost', Math.round(Math.min(1, Math.max(0, d.boost || 0)) * 120), v => { k.boost.style.transform = `scaleX(${v / 120})`; });
-    this.#set('boostMode', d.boostMode, v => { k.boost.setAttribute('class', `boost ${v}`); k.boostText.textContent = v === 'now' ? 'Tap again' : 'Boost'; });
+    this.#set('boostMode', d.boostMode, v => { k.boost.setAttribute('class', `boost ${v}`); k.boostText.textContent = v === 'wake' ? 'Slipstream' : 'Nitro'; });
     this.#set('driftPts', d.drift || 0, v => { k.drift.hidden = !v; k.drift.textContent = v ? `Drift ${v.toLocaleString('en')}` : ''; });
     this.#text('pos', d.position);
     this.#text('field', `/ ${d.field}`);
@@ -449,7 +449,7 @@ export class Hud {
     race.insertAdjacentHTML('beforeend', `
       <div class="steer" aria-label="Steering: drag left or right"><div class="rail"><i></i></div></div>
       <div class="pedals">
-        <button class="pedal" data-p="handbrake">Drift</button><button class="pedal" data-p="boost">Boost</button>
+        <button class="pedal" data-p="handbrake">Drift</button><button class="pedal" data-p="boost">Nitro</button>
         <button class="pedal" data-p="brake">Brake</button><button class="pedal gas" data-p="throttle">Gas</button>
       </div>
       <button class="pausebtn" data-act="pause" aria-label="Pause"><i></i><i></i></button>`);
