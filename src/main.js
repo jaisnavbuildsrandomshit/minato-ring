@@ -55,7 +55,7 @@ async function startRace({ car = pick.id, laps = 3, quality, map = place.id, rev
   race = { laps, map, rev, t: -3.6, shown: 9, results: [], wrong: 0, style: 0, slide: 0, calm: 0, online: !!seats, hold: !!seats }; $('ui').firstChild.classList.toggle('net', !!seats); mode = 'race'; view = 0; R.cubeReady = false; camReady = false; hud.screen('race'); audio.resume();
 }
 const hire = c => { c.remote = null; c.human = false; c.driver = new Driver(c.body, { seed: 11 + c.seat * 7 }); c.driver.pace = PACE[c.seat % PACE.length]; };
-const toMenu = async (screen = 'menu') => { rememberAuto(); if (race?.online && room) { if (room.hosting) { room.waiting = null; room.all({ t: 'end' }); room.set({ busy: false }); } else room.send({ t: 'quit' }); } if (race) { const n = ++turn; mode = 'busy'; await hud.cover('back'); if (n !== turn) return; } mode = 'menu'; race = null; hero = null; hud.parts(); hud.screen(screen); await garage(); };
+const toMenu = async (screen = 'menu') => { rememberAuto(); if (race?.online && room) { if (room.hosting) { room.waiting = null; room.all({ t: 'end' }); room.set({ busy: false }); } else room.send({ t: 'quit' }); } const n = ++turn; if (race) { mode = 'busy'; await hud.cover('back'); if (n !== turn) return; } mode = 'menu'; race = null; hero = null; hud.parts(); hud.screen(screen); await garage(); };
 const ended = () => race?.online || room ? toMenu('online') : startRace({ laps: race?.laps });
 function pause(on) { if (on && mode === 'race') { mode = 'paused'; hud.screen('paused'); if (race.online) keys.clear(); else audio.suspend(); } else if (!on && mode === 'paused') { mode = 'race'; hud.screen('race'); audio.resume(); } }
 
