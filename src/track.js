@@ -52,8 +52,8 @@ const CELL = 32, grids = new WeakMap();
 function nearby(x, z) {
   const { X, Z, N } = track; let grid = grids.get(X); if (!grid) grids.set(X, grid = new Map());
   const i = Math.floor(x / CELL), j = Math.floor(z / CELL), key = i * 65536 + j; let list = grid.get(key);
-  if (!list) { const cx = (i + .5) * CELL, cz = (j + .5) * CELL, d = new Float64Array(N); let min = Infinity; for (let q = 0; q < N; q++) min = Math.min(min, d[q] = Math.hypot(X[q] - cx, Z[q] - cz));
-    const reach = min + CELL * Math.SQRT2 + 1e-6; list = []; for (let q = 0; q < N; q++) if (d[q] <= reach) list.push(q); grid.set(key, list); }
+  if (!list) { const cx = (i + .5) * CELL, cz = (j + .5) * CELL, d = new Float64Array(N); let min = Infinity; for (let q = 0; q < N; q++) { const e = d[q] = (X[q] - cx) ** 2 + (Z[q] - cz) ** 2; if (e < min) min = e; }
+    const reach = (Math.sqrt(min) + CELL * Math.SQRT2) ** 2 + 1e-3; list = []; for (let q = 0; q < N; q++) if (d[q] <= reach) list.push(q); grid.set(key, list); }
   return list;
 }
 
