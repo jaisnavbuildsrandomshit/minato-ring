@@ -119,16 +119,16 @@ test('random input fuzz stays finite and inside the barriers', () => {
   const odd = [NaN, Infinity, -Infinity, undefined, 9, -9];
   for (const [id, spec] of cars) {
     const p = at(0), car = new Car(spec, p.x, p.z, Math.atan2(p.tx, p.tz)), dist = wallDist();
-    let worst = 0;
+    let worst = -99;
     for (let i = 0; i < 60 * HZ; i++) {
       if (i % 40 === 0) for (const k in car.input) car.input[k] = rnd() < .03 ? odd[rnd() * odd.length | 0] : k === 'steer' ? rnd() * 2 - 1 : k === 'throttle' ? +(rnd() < .8) : +(rnd() < .15);
       car.step();
       hitWalls(car, dist);
       assert.ok(finite(car), `${id} non-finite at step ${i}`);
       assert.ok(Math.hypot(car.vx, car.vz) < 120);
-      worst = Math.max(worst, Math.abs(dist(car.x, car.z).lat));
+      const q = dist(car.x, car.z); worst = Math.max(worst, Math.abs(q.lat) - q.half);
     }
-    assert.ok(worst < HALF, `${id} centre reached ${worst}`);
+    assert.ok(worst < 0, `${id} centre ${worst} m past the wall`);
   }
 });
 

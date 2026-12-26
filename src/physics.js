@@ -3,7 +3,7 @@
 // The tyres have one grip limit: mu times weight and downforce. Cornering, braking and engine power all draw on it, so using one leaves less for the others.
 // Full steering lock asks for the tightest turn the tyres can hold, the way a good driver would, with ABS and traction control; a drift is a mode the driver chooses.
 export const DT = 1 / 120;
-const G = 9.81, HALF = 9;   // HALF mirrors track.js (physics has no imports)
+const G = 9.81, HALF = 9;   // HALF mirrors track.js (physics has no imports): the half width when dist() gives none
 const RED = 7700, IDLE = 1000, GEARS = [0, 19, 30, 43, 57, 73, 96];                    // top speed of each gear (m/s)
 const LONG = 1.15, DRIVE = .79, AIR = .6, ROLL = .13;                                  // tyres hold a little more along the car than across it; share of engine power left after the gearbox and spinning up wheels and engine; half the air density; rolling drag (m/s²)
 const SHOT = 240e3, BURN = 1 / 4.2;                                                    // nitro: extra power (W), as from a big real kit, and share of the tank used per second
@@ -152,19 +152,19 @@ function push(c, rx, rz, jx, jz) {
 }
 function refresh(c) { c.speed = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw); }
 
-/** dist(x, z) -> { lat, tx, tz } (track.locate). Pushes the car off the barriers; returns impact speed. */
+/** dist(x, z) -> { lat, tx, tz, half, slope } (track.locate; half and slope may be left out). Pushes the car off the barriers; returns impact speed. */
 export function hitWalls(car, dist) {
   const s = car.spec, hl = s.length / 2, hw = s.width / 2;
   const sy = Math.sin(car.yaw), cy = Math.cos(car.yaw);
   const centre = dist(car.x, car.z);
-  if (Math.abs(centre.lat) < HALF - Math.hypot(hl, hw) - .3) return 0;
+  if (Math.abs(centre.lat) < (centre.half ?? HALF) - Math.hypot(hl, hw) - .9) return 0;      // .9: the wall may be closer at one end of the car than at its middle
   let impact = 0, deep = 0, ox = 0, oz = 0;
   for (let i = 0; i < 4; i++) {
     const f = i < 2 ? hl : -hl, g = i & 1 ? hw : -hw;
     const rx = f * sy - g * cy, rz = f * cy + g * sy;
-    const p = dist(car.x + rx, car.z + rz), pen = Math.abs(p.lat) - HALF;
+    const p = dist(car.x + rx, car.z + rz), pen = Math.abs(p.lat) - (p.half ?? HALF);
     if (!(pen > 0)) continue;
-    const side = Math.sign(p.lat), nx = -p.tz * side, nz = p.tx * side;   // outward
+    const side = Math.sign(p.lat), tilt = p.slope ?? 0, l = Math.hypot(1, tilt), nx = (-p.tz * side - p.tx * tilt) / l, nz = (p.tx * side - p.tz * tilt) / l;   // outward, square to a wall that may be widening or narrowing
     if (pen > deep) { deep = pen; ox = -nx * pen; oz = -nz * pen; }
     const vn = pvx(car, rz) * nx + pvz(car, rx) * nz;
     if (vn <= 0) continue;
