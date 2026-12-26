@@ -8,6 +8,8 @@ A voxel street racing game set in a block-built neon city, running in the browse
 
 - 25 maps, each playable in reverse: 19 city circuits and 6 race tracks, from rainy neon streets to a beach, a desert and a snowfield
 - Day turns to night while you race, with rain, storms, fog and changing light
+- Light you can see in the air: sun shafts, moonbeams, street lamps, floodlights and headlights
+- Wet roads and pavements that mirror the street live
 - Six cars with engine, tyre, weight and nitro upgrades
 - Arcade handling with weight behind it: throttle, brake or button drifts, linked slides, slipstream and nitro you earn by drifting
 - Everything you see is drawn by code at start-up: no model or image files

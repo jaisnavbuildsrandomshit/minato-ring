@@ -1,7 +1,7 @@
 // All GLSL. Every surface shares COMMON: baked light volume, headlights, shadows, wetness and fog, so the whole scene agrees on its lighting.
 import { BOUNDS, VOL } from './world.js';
 const f = n => Number(n).toFixed(4);
-export const NCARS = 6;
+export const NCARS = 6, BEAMS = 10;
 
 export const COMMON = /* glsl */`
 precision highp float; precision highp int; precision highp sampler3D; precision highp sampler2DArray; precision highp sampler2DShadow;
@@ -127,14 +127,16 @@ void main() {
 export const MESH_VS = /* glsl */`${VHEAD}
 attribute vec2 aMat; attribute vec3 aCol; varying vec2 vU, vM; varying vec3 vC; void main() { vN = normal; vU = uv; vM = aMat; vC = aCol; gl_Position = place(modelMatrix * vec4(position, 1.)); }`;
 export const MESH_FS = /* glsl */`${COMMON}
-varying vec3 vW, vN, vC; varying vec2 vU, vM;
+uniform sampler2D uMirror; uniform vec4 uLand; uniform vec2 uRes; uniform float uRain, uDamp; varying vec3 vW, vN, vC; varying vec2 vU, vM;
 void main() {
   vec3 N = normalize(vN), V = normalize(vW - uCamP); if (vM.y > 0.) { float seg = smoothstep(.0, .03, abs(fract(vU.x / 4.) - .5) - .02); gl_FragColor = vec4(fogged(vC * vM.y * (.25 + .75 * seg), vW), 1.); return; }
   bool flatUp = abs(N.y) > .9; vec3 T = normalize(flatUp ? vec3(1, 0, 0) : cross(vec3(0, 1, 0), N)); vec2 uv = flatUp ? vW.xz : vec2(vU.x, vW.y); vec3 nr; vec4 a = surf(uv, floor(vM.x + .5), nr); vec3 alb = vC * a.rgb;
   if (!flatUp && vW.y < .8 && vM.x > 2.5 && vM.x < 3.5) { float run = step(.5, fract(vU.x / 48.)), k = step(.5, fract(vU.x / 2.)); alb = mix(alb, mix(vec3(.90, .92, .95), run > .5 ? vec3(.92, .10, .14) : vec3(.10, .45, .95), k) * a.rgb, .9); }       // painted blocks along the barrier
+  bool paved = flatUp && vW.y < .5 && uLand.w < .5; float low = paved ? fbm(vW.xz * .16 + 4.) * .75 + fbm(vW.xz * .6) * .25 : 0., pud = smoothstep(.52, .60, low) * uRain, damp = paved ? (.6 + .4 * smoothstep(.3, .55, low)) * uDamp : 0.; alb *= 1. - .45 * min(damp, 1.);       // the same puddles as on the road
   vec3 n = bend(cubes(flatUp ? uv : uv * vec2(1., 1.25), flatUp ? .03 : .06, N, T, flatUp ? .10 : .12, alb), T, nr, .7, vW); float up = saturate(N.y);
   Lit l = probe(vW + N * 1.2); float sh = lampShadow(vW + N * .04), occ = up > .5 ? carOcclusion(vW) : 1.; l.c *= mix(sh, 1., uShSun); vec3 col = alb * (diffuseOf(l, n) + carLights(vW, n) + sunOn(vW, flatUp ? N : vec3(0, 1, 0), n) * mix(1., sh, uShSun)) * occ; float ro = mix(a.a, .3, .6); col += specOf(l, n, -V, ro) * .12;
-  if (uPass < .5) { float F = .02 + .7 * pow(1. - saturate(dot(-V, n)), 5.); col += textureLod(uEnv, reflect(V, n), 1.5 + ro * 5.).rgb * F * .5; }
+  if (uPass < .5 && paved) { n = normalize(mix(n, N, max(pud, .6))); float F = .02 + .98 * pow(1. - saturate(dot(-V, n)), 5.), r = mix(.22, .015, pud); col = mix(col, textureLod(uMirror, gl_FragCoord.xy / uRes + n.xz * vec2(.055, .10) * (.35 + r), r * 7.5).rgb, saturate(F * mix(.5 + .4 * damp, 1., pud) + damp * .06) * occ); }
+  else if (uPass < .5) { float F = .02 + .7 * pow(1. - saturate(dot(-V, n)), 5.); col += textureLod(uEnv, reflect(V, n), 1.5 + ro * 5.).rgb * F * .5; }
   gl_FragColor = vec4(fogged(col, vW), 1.);
 }`;
 
@@ -161,15 +163,15 @@ void main() {
   alb *= mix(1., .42, damp); vec3 N = vec3(0, 1, 0), n = normalize(vec3((nr.x * 2. - 1.) * .55, 1., (nr.y * 2. - 1.) * .55)); n = normalize(mix(n, N, max(pud, saturate(dist / 55.) * .8)));
   if (dist < 45. && uPass < .5 && pud * uDrops > .02) { vec2 r = ripples(pe * 2.2, uTime * 1.5) * pud * uDrops * (1. - dist / 45.); n = normalize(n + vec3(r.x, 0, r.y) * .26); }
   if (sea) { float t = uTime * .22, w = 1. / (1. + dist * .012); vec2 q = pq * .22; n = normalize(vec3((fbm(q + vec2(t, 0.)) - .5) * .30 * w, 1., (fbm(q * 1.3 + vec2(7., t)) - .5) * .30 * w)); }
-  float rough = mix(mix(ro * .55, .30, damp), .02, pud), occ = carOcclusion(vW), sh = lampShadow(vW);
+  float rough = mix(mix(ro * .55, .20, damp), .015, pud), occ = carOcclusion(vW), sh = lampShadow(vW);
   vec3 E = texture(uMap, (p - V0.xz) / vec2(${f(BOUNDS.x1 - BOUNDS.x0)}, ${f(BOUNDS.z1 - BOUNDS.z0)})).rgb * uLamp; Lit l = probe(vec3(p.x, 1.4, p.y));
   float sun = sunny(vW); vec3 col = alb * (E * mix(1., sh, .85 * (1. - uShSun)) * (.55 + .45 * max(dot(n, l.d), 0.) / max(.3, l.d.y)) + ambient(n) + carLights(vW, n) + uSunC * max(dot(n, uSunD), 0.) * sun * mix(1., sh, uShSun)) * occ;
-  float F = 1. - saturate(dot(-V, n)); F = .02 + .98 * F * F * F * F * F; F = dry ? 0. : mix(F * .62, F, pud);
+  float F = 1. - saturate(dot(-V, n)); F = .02 + .98 * F * F * F * F * F; F = dry ? 0. : mix(F * (.5 + .4 * damp), F, pud);
   vec3 refl;
   if (uPass > .5) refl = l.c * .10 + uFogC;
   else { vec2 uv = gl_FragCoord.xy / uRes + n.xz * vec2(.055, .10) * (.35 + rough); float spread = rough * .20 * saturate(6. / dist + .22), j = ign(gl_FragCoord.xy); refl = vec3(0); float wsum = 0.; int taps = rough < .035 ? 1 : F < .12 ? 5 : uTaps;      // still water needs one look, asphalt a spread of them
     for (int i = 0; i < taps; i++) { float k = taps == 1 ? 0. : (float(i) + j) / float(taps) - .42, w = exp(-k * k * 5.); refl += textureLod(uMirror, uv - vec2((h11(float(i) + j) - .5) * spread * .16, k * spread), rough * 7.5).rgb * w; wsum += w; } refl /= wsum; }
-  col = mix(col, refl, F * mix(.55, 1., occ)) + refl * (1. - pud) * damp * .055 * occ; col += specOf(l, n, -V, rough + .12) * .10 * occ * sh + uSunC * sun * mix(1., sh, uShSun) * ggx(saturate(dot(n, normalize(uSunD - V))), max(rough, .12)) * F * .5;
+  col = mix(col, refl, F * mix(.55, 1., occ)) + refl * (1. - pud) * damp * .085 * occ; col += specOf(l, n, -V, rough + .12) * .10 * occ * sh + uSunC * sun * mix(1., sh, uShSun) * ggx(saturate(dot(n, normalize(uSunD - V))), max(rough, .12)) * F * .5;
   gl_FragColor = vec4(fogged(col, vW), 1.);
 }`;
 
@@ -231,13 +233,33 @@ export const PUFF_FS = `precision highp float; varying vec3 vC; void main() { gl
 
 // ---------- screen passes ----------
 export const FS_VS = `varying vec2 vU; void main() { vU = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }`;
-export const VOLUME_FS = /* glsl */`${COMMON} varying vec2 vU; uniform sampler2D uDepth; uniform mat4 uInvVP; uniform float uSteps, uFrame;
-void main() { float z = texture(uDepth, vU).r; vec4 w = uInvVP * vec4(vU * 2. - 1., z * 2. - 1., 1.); vec3 e = w.xyz / w.w, r = e - uCamP; float D = length(r); r /= D; float M = min(D, 170.), j = fract(ign(gl_FragCoord.xy) + uFrame * .618034); vec3 S = vec3(0); float T = 1., prev = 0., beam = .008 + .08 * pow(saturate(dot(r, uSunD)), 5.);
+export const VOLUME_FS = /* glsl */`${COMMON} varying vec2 vU; uniform sampler2D uDepth; uniform mat4 uInvVP; uniform float uSteps; uniform vec4 uBeamP[${BEAMS}], uBeamC[${BEAMS}], uBeamD[${BEAMS}];
+float dust(vec3 p) { return .55 + .9 * vn(p.xz * .35 + vec2(uTime * .22, p.y * .3 - uTime * .1)); }
+/** Light seen in the air inside a cone: find where the view ray crosses it, then look at a few points in between. */
+float cone(vec3 r, float D, float j, vec3 a, vec3 d, float wide, float reach, bool own) {
+  vec3 q = uCamP - a; float rd = dot(r, d), qd = dot(q, d), c2 = wide * wide, A = rd * rd - c2, B = rd * qd - c2 * dot(r, q), h = B * B - A * (qd * qd - c2 * dot(q, q)); if (h <= 0.) return 0.; if (abs(A) < 1e-4) A = 1e-4; if (abs(rd) < 1e-4) rd = 1e-4;
+  h = sqrt(h); vec2 k = vec2(-B - h, -B + h) / A, s = vec2(-qd, reach - qd) / rd; k = vec2(min(k.x, k.y), max(k.x, k.y)); if (A > 0.) k = rd > 0. ? vec2(k.y, 1e4) : vec2(-1e4, k.x);
+  float lo = max(max(k.x, min(s.x, s.y)), 0.), hi = min(min(k.y, max(s.x, s.y)), D); if (hi <= lo) return 0.; float o = 0.;
+  for (float i = 0.; i < 5.; i++) { vec3 p = q + r * mix(lo, hi, (i + j) / 5.); float d2 = dot(p, p), up = dot(p, d), l = smoothstep(wide, mix(wide, 1., .7), up / sqrt(d2)) * (1. - up / reach) / (d2 * .12 + 1.);
+    if (own && uShHead > .5) { vec4 c = uShHM * vec4(p + a, 1.); vec3 e = c.xyz / c.w; if (c.w > 0. && max(abs(e.x), abs(e.y)) < 1.) l *= textureLod(uShH, e * .5 + vec3(.5, .5, .4994), 0.); }
+    o += l * dust(p + a); }
+  return o * (hi - lo) / 5.;
+}
+void main() { float z = texture(uDepth, vU).r; vec4 w = uInvVP * vec4(vU * 2. - 1., z * 2. - 1., 1.); vec3 e = w.xyz / w.w, r = e - uCamP; float D = length(r); r /= D; float M = min(D, 170.), j, mu = dot(r, uSunD); vec3 S = vec3(0); float T = 1., prev = 0., beam = (.0034 + .001 * pow(mu * .5 + .5, 3.)) * (.6 + .4 * uFogD); vec3 su = normalize(cross(uSunD, vec3(.01, 1, 0))), sv = cross(uSunD, su);
+  ivec2 b = ivec2(gl_FragCoord.xy) & 3, x = b ^ b.yx; j = (float((x.x & 1) << 3 | (b.y & 1) << 2 | (x.x & 2) | (b.y & 2) >> 1) + .5) / 16.;      // sixteen neighbours each look at different depths; the next pass averages them, so there is no grain
+ 
   for (float i = 0.; i < uSteps; i++) { float a = (i + j) / uSteps, t = M * a * (.35 + .65 * a), dt = t - prev; prev = t; vec3 p = uCamP + r * t; if (p.y < -.2) break; float rho = (.0022 + .0062 * exp(-max(p.y, 0.) * .16) * (.55 + .9 * vn(p.xz * .07 + vec2(uTime * .25, p.y * .1)))) * uFogD;
-    vec3 c = lampsAt(p) * .11 + uFogC + uSunC * sunny(p) * beam; vec4 A = uCarA[0]; vec2 fw = A.zw; vec3 L = p - vec3(A.x + fw.x * 2.1, .62, A.y + fw.y * 2.1); float d2 = dot(L, L); float ca = dot(normalize(L), vec3(fw.x, -.02, fw.y)); c += vec3(1., .95, .86) * uCarB[0].z * smoothstep(.9, .995, ca) * 34. / (d2 + 18.);
+    vec3 c = lampsAt(p) * .13 + uFogC; S += T * dt * uSunC * sunny(p) * beam * exp(-t * .02) * smoothstep(.64, .78, vn(vec2(dot(p, su), dot(p, sv)) * .16 + uTime * .02));      // gaps between clouds and roofs split the light into shafts
+
     float q = exp(-rho * dt); S += T * (1. - q) * c; T *= q; }
+  float air = (.7 + .3 * uFogD) * (1. + min(uAmb.g * .07, 1.2)); for (int i = 0; i < ${BEAMS}; i++) if (uBeamC[i].w > 0.) S += uBeamC[i].rgb * uBeamC[i].w * uLamp * air * .10 * cone(r, D, j, uBeamP[i].xyz, uBeamD[i].xyz, uBeamD[i].w, uBeamP[i].w, false);
+  for (int i = 0; i < ${NCARS}; i++) { vec4 a = uCarA[i], b = uCarB[i]; if (b.w > .5 && b.z > .02) S += vec3(1., .95, .86) * b.z * .12 * air * cone(r, D, j, vec3(a.x + a.z * 1.9, .66, a.y + a.w * 1.9), normalize(vec3(a.z, -.035, a.w)), .955, 42., i == 0); }
   if (D > M) { float q = exp(-(min(D, 1100.) - M) * .0024 * uFogD * exp(-max(uCamP.y + r.y * min(D, 700.), 0.) * .006)); S += T * (1. - q) * (uFogC * 1.5 + uHorizon * .6 + vec3(.03, .016, .010) * exp(-max(r.y, 0.) * 9.)); T *= q; }
   gl_FragColor = vec4(S, T); }`;
+/** Averages the sixteen neighbours that looked at different depths, but never across an edge. */
+export const CALM_FS = `precision highp float; varying vec2 vU; uniform sampler2D uTex, uDepth; uniform vec2 uPx; uniform float uNear, uFar;
+float lin(vec2 u) { return uNear * uFar / (uFar - textureLod(uDepth, u, 0.).r * (uFar - uNear)); }
+void main() { float z = lin(vU), w = 0.; vec4 s = vec4(0); for (float y = -1.5; y < 2.; y++) for (float x = -1.5; x < 2.; x++) { vec2 u = vU + (vec2(x, y) + .5) * uPx; float k = 1. / (.04 + abs(lin(u) - z) / z); s += textureLod(uTex, u, 0.) * k; w += k; } gl_FragColor = s / w; }`;
 export const DOWN_FS = `precision highp float; varying vec2 vU; uniform sampler2D uTex; uniform vec2 uPx; uniform float uFirst, uFloor;      // first step: undo the squeeze and keep only what glows
 vec3 s(float x, float y) { vec3 c = texture2D(uTex, vU + vec2(x, y) * uPx).rgb; return c; }
 void main() { vec3 c = s(0., 0.) * .125 + (s(-1., -1.) + s(1., -1.) + s(-1., 1.) + s(1., 1.)) * .125 + (s(-2., 0.) + s(2., 0.) + s(0., -2.) + s(0., 2.)) * .0625 + (s(-2., -2.) + s(2., -2.) + s(-2., 2.) + s(2., 2.)) * .03125;

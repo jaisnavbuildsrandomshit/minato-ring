@@ -8,9 +8,9 @@ import { skins, TEX, SKINS, noise, NOISE } from './skins.js';
 import { SKY } from './props.js';
 
 export const QUALITY = {
-  Ultra: { dpr: 2, msaa: 4, steps: 32, fog: .5, mirror: .75, cube: 256, faces: 2, shadow: 2048, sun: 4096, rain: 9000, min: .7 },
-  High: { dpr: 1.5, msaa: 4, steps: 18, fog: .36, mirror: .5, cube: 128, faces: 1, shadow: 1024, sun: 4096, rain: 6000, min: .72 },
-  Medium: { dpr: 1.25, msaa: 2, steps: 10, fog: .3, mirror: .4, cube: 128, faces: 1, shadow: 1024, sun: 2048, rain: 3500, lazy: 1, min: .64 },
+  Ultra: { dpr: 2, msaa: 4, steps: 18, fog: .5, mirror: 1, cube: 256, faces: 2, shadow: 2048, sun: 4096, rain: 9000, min: .7 },
+  High: { dpr: 1.5, msaa: 4, steps: 12, fog: .36, mirror: .75, cube: 128, faces: 1, shadow: 1024, sun: 4096, rain: 6000, min: .72 },
+  Medium: { dpr: 1.25, msaa: 2, steps: 7, fog: .3, mirror: .6, cube: 128, faces: 1, shadow: 1024, sun: 2048, rain: 3500, lazy: 1, min: .64 },
 };
 /** Many blocks of one kind in a single draw. Every view picks the blocks it can see; choose(part, distance) names the range of the part to draw, or -1 for none. */
 const seen = new THREE.Frustum(), toClip = new THREE.Matrix4();
@@ -39,7 +39,7 @@ export class Renderer {
       uCarA: u(Array.from({ length: S.NCARS }, () => new THREE.Vector4())), uCarB: u(Array.from({ length: S.NCARS }, () => new THREE.Vector4())), uAtlas: u(null), uMap: u(null), uMirror: u(flat), uTaps: u(9), uRes: u(new THREE.Vector2(1, 1)), uLand: u(new THREE.Vector4()), uSea: u(1e5), uBoxes: u(null), uLap: u(0), uRain: u(1), uVel: u(new THREE.Vector3()), uAmt: u(1), uFogC: u(new THREE.Vector3()), uFogD: u(1), uAmb: u(new THREE.Vector3()), uSky: u(new THREE.Vector3()), uHorizon: u(new THREE.Vector3()), uGlow: u(new THREE.Vector3()), uDamp: u(1), uDrops: u(1), uSunC: u(new THREE.Vector3()), uSunD: u(new THREE.Vector3(0, 1, 0)), uShSun: u(0), uLamp: u(1), uCloud: u(new THREE.Vector3()), uPaint: u(new THREE.Vector3(1, 1, 1)), uAccent: u(new THREE.Vector3(1, 1, 1)), uBrake: u(0), uHead: u(1) }; this.setMood();
     this.quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))); this.quad.frustumCulled = false; this.quadScene = new THREE.Scene().add(this.quad); this.quadCam = new THREE.Camera();
     const pass = (fs, un) => new THREE.ShaderMaterial({ vertexShader: S.FS_VS, fragmentShader: fs, uniforms: un, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
-    this.mVol = pass(S.VOLUME_FS, { ...this.U, uDepth: u(null), uInvVP: u(new THREE.Matrix4()), uSteps: u(32), uFrame: u(0) });
+    this.mVol = pass(S.VOLUME_FS, { ...this.U, uDepth: u(null), uInvVP: u(new THREE.Matrix4()), uSteps: u(32), ...Object.fromEntries(['uBeamP', 'uBeamC', 'uBeamD'].map(k => [k, u(Array.from({ length: S.BEAMS }, () => new THREE.Vector4()))])) }); this.mCalm = pass(S.CALM_FS, { uTex: u(null), uDepth: u(null), uPx: u(new THREE.Vector2()), uNear: u(.15), uFar: u(3000) });
     this.mDown = pass(S.DOWN_FS, { uTex: u(null), uPx: u(new THREE.Vector2()), uFirst: u(0), uFloor: u(.5) }); this.mUp = pass(S.UP_FS, { uTex: u(null), uPx: u(new THREE.Vector2()), uGain: u(1) }); this.mUp.blending = THREE.AdditiveBlending; this.mUp.transparent = true;
     this.mFinal = pass(S.FINAL_FS, { uTex: u(null), uBloom: u(null), uFog: u(null), uDepth: u(null), uTime: this.U.uTime, uExposure: u(1.5), uGlowAmt: u(.06), uWet: u(1), uFade: u(1), uNear: u(.15), uFar: u(3000), uRes: this.U.uRes, uFogRes: u(new THREE.Vector2()) }); this.mUpscale = pass(S.UPSCALE_FS, { uTex: u(null), uIn: this.U.uRes }); this.mSharpen = pass(S.SHARPEN_FS, { uTex: u(null), uSharp: u(.6) });
     this.shCamL = new THREE.OrthographicCamera(-13, 13, 13, -13, 1, 70); this.shCamL.layers.set(LAYER.carShadow); this.shCamL.layers.enable(LAYER.heroShadow);
@@ -59,10 +59,10 @@ export class Renderer {
   setMood({ fog = [.009, .016, .031], fogD = 1, amb = [1, 1, 1], sky = [0, 0, 0], horizon = [0, 0, 0], glow = [1, 1, 1], sun: [az, el, light] = [0, .8, [0, 0, 0]], cloud = [.05, .05, .1], wet = 1, damp = 1, rain = 1, lamps = 1, exposure = 1.5 } = {}) {
     const U = this.U, light01 = Math.max(...light) / 2 - .5; U.uFogC.value.set(...fog); U.uFogD.value = fogD; U.uAmb.value.set(...amb); U.uSky.value.set(...sky); U.uHorizon.value.set(...horizon); U.uGlow.value.set(...glow); U.uSunC.value.set(...light); this.sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)); U.uCloud.value.set(...cloud); U.uShSun.value = Math.min(1, Math.max(0, light01)); U.uLamp.value = lamps; U.uRain.value = wet; U.uDamp.value = damp; U.uDrops.value = Math.min(1, rain); this.rain = rain; this.exposure = exposure; this.drops();
   }
-  /** Sun shadows of the whole circuit in one sharp picture. While the sun moves the next one is drawn a tile a frame, then the two swap. */
   /** The world in four lists, so each pass walks only its own: what is seen, what only blocks the sun, what only shades the lamps, and the quick depth pass. */
   only(...lists) { for (const k in this.lists) this.lists[k].visible = !lists.length || lists.includes(k); }
 
+  /** Sun shadows of the whole circuit in one sharp picture. While the sun moves the next one is drawn a tile a frame, then the two swap. */
   drawSun(all) {
     const N = 4, S = this.q.sun / N, c = this.sunCam, j = this.sunJob; if (!this.world || !all && !j && this.sunDir.dot(this.U.uSunD.value) > 1 - 1e-7) return;
     if (all || !j) {
@@ -88,12 +88,12 @@ export class Renderer {
   dominant(x, y, z, out) { const i = Math.floor((x - BOUNDS.x0) / VOL.cell), j = Math.min(VOL.ny - 1, Math.floor(y / VOL.step)), k = Math.floor((z - BOUNDS.z0) / VOL.cell), o = ((k * VOL.ny + j) * VOL.nx + i) * 3, d = this.cpu.dir; return out.set(d[o] || 0, (d[o + 1] || 0) + 1e-3, d[o + 2] || 0).normalize(); }
 
   /** Starts building every shader in the background; the returned promise settles when they are ready. */
-  warm(cam) { const warming = []; for (const m of [this.mVol, this.mDown, this.mUp, this.mFinal, this.mUpscale, this.mSharpen]) { const q = this.quad.clone(); q.material = m; this.scene.add(q); q.layers.disableAll(); warming.push(q); } return this.gl.compileAsync(this.scene, cam).then(() => this.scene.remove(...warming)); }
+  warm(cam) { const warming = []; for (const m of [this.mVol, this.mCalm, this.mDown, this.mUp, this.mFinal, this.mUpscale, this.mSharpen]) { const q = this.quad.clone(); q.material = m; this.scene.add(q); q.layers.disableAll(); warming.push(q); } return this.gl.compileAsync(this.scene, cam).then(() => this.scene.remove(...warming)); }
 
   /** Puts a generated city in the scene, replacing the last one. Materials are kept, so nothing recompiles. */
   addWorld(w) {
     // nothing in the four lists ever moves
-    for (const o of this.world ?? []) { o.removeFromParent(); o.geometry.dispose(); } this.world = []; this.lists ??= Object.fromEntries(['view', 'sun', 'shade', 'first'].map(k => { const g = new THREE.Group(); g.updateMatrixWorld = () => {}; this.scene.add(g); return [k, g]; })); this.area = w.area; this.U.uLand.value.set(...w.land ?? [0, 0, 0], w.open ? 1 : 0); this.U.uSea.value = w.sea; let made = 0; const mats = this.mats ??= [];
+    for (const o of this.world ?? []) { o.removeFromParent(); o.geometry.dispose(); } this.world = []; this.beams = w.beams; this.lists ??= Object.fromEntries(['view', 'sun', 'shade', 'first'].map(k => { const g = new THREE.Group(); g.updateMatrixWorld = () => {}; this.scene.add(g); return [k, g]; })); this.area = w.area; this.U.uLand.value.set(...w.land ?? [0, 0, 0], w.open ? 1 : 0); this.U.uSea.value = w.sea; let made = 0; const mats = this.mats ??= [];
     const U = this.U, mat = (v, f, o) => mats[made++] ??= new THREE.ShaderMaterial({ uniforms: U, vertexShader: v, fragmentShader: f, ...o }), add = (g, m, layers, order = 0, o = new THREE.Mesh(g, m)) => { o.frustumCulled = false; o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; o.matrixWorld = this.scene.matrixWorld; o.renderOrder = order; o.layers.disableAll(); layers.forEach(l => o.layers.enable(l)); this.lists[layers[0] === LAYER.sun ? 'sun' : layers[0] === LAYER.propShadow ? 'shade' : order < 0 ? 'first' : 'view'].add(o); this.world.push(o); return o; };
     const all = [LAYER.main, LAYER.mirror, LAYER.cube], cube = new THREE.BoxGeometry(1, 1, 1), depthFS = 'void main() { gl_FragColor = vec4(1.); }';
     const inst = (data, stride, names) => { const g = new THREE.InstancedBufferGeometry(); g.index = cube.index; g.setAttribute('position', cube.attributes.position); g.setAttribute('normal', cube.attributes.normal); const b = new THREE.InstancedInterleavedBuffer(data, stride); names.forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(b, 4, i * 4))); g.instanceCount = data.length / stride; let x = 0, z = 0, r = 0; for (let i = 0; i < data.length; i += stride) { x += data[i]; z += data[i + 2]; } x /= g.instanceCount; z /= g.instanceCount;
@@ -142,11 +142,19 @@ export class Renderer {
 
   resize() {
     const full = Math.min(devicePixelRatio || 1, 2), dpr = Math.min(full, this.q.dpr), W = Math.max(2, innerWidth), H = Math.max(2, innerHeight); this.gl.setPixelRatio(full); this.gl.setSize(W, H, false); const [cw, ch] = [this.gl.domElement.width, this.gl.domElement.height];
-    const w = this.w = Math.max(2, Math.round(W * dpr * this.scale)), h = this.h = Math.max(2, Math.round(H * dpr * this.scale)); if (this.rt) for (const t of [this.rt.main, this.rt.mirror, this.rt.vol, this.rt.ldr, this.rt.up, ...this.rt.bloom]) t?.dispose();
+    const w = this.w = Math.max(2, Math.round(W * dpr * this.scale)), h = this.h = Math.max(2, Math.round(H * dpr * this.scale)); if (this.rt) for (const t of [this.rt.main, this.rt.mirror, this.rt.vol, this.rt.calm, this.rt.ldr, this.rt.up, ...this.rt.bloom]) t?.dispose();
     const mk = (a, b, o = {}) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(a)), Math.max(1, Math.round(b)), { type: HALF, depthBuffer: false, ...o });
     const { small } = this;
-    this.rt = { main: mk(w, h, { ...small, depthBuffer: true, samples: this.q.msaa, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) }), mirror: mk(w * this.q.mirror, h * this.q.mirror, { ...small, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), vol: mk(w * this.q.fog, h * this.q.fog), ldr: mk(w, h, { type: THREE.UnsignedByteType }), up: w < cw - 1 ? mk(cw, ch, { type: THREE.UnsignedByteType }) : null, bloom: [] };
+    this.rt = { main: mk(w, h, { ...small, depthBuffer: true, samples: this.q.msaa, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) }), mirror: mk(w * this.q.mirror, h * this.q.mirror, { ...small, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), vol: mk(w * this.q.fog, h * this.q.fog), calm: mk(w * this.q.fog, h * this.q.fog), ldr: mk(w, h, { type: THREE.UnsignedByteType }), up: w < cw - 1 ? mk(cw, ch, { type: THREE.UnsignedByteType }) : null, bloom: [] };
     for (let i = 0, a = w / 2, b = h / 2; i < 7 && Math.min(a, b) > 4; i++, a /= 2, b /= 2) this.rt.bloom.push(mk(a, b, small)); this.U.uRes.value.set(w, h); this.mFinal.uniforms.uFogRes.value.set(this.rt.vol.width, this.rt.vol.height);
+  }
+
+  /** The nearest lamps ahead light up the air. The furthest one fades out, so none appears or goes at once. */
+  pickBeams(cam) {
+    const { x, y, z } = cam.position, f = cam.getWorldDirection(this.tmp), u = this.mVol.uniforms, N = S.BEAMS, near = [];
+    for (const b of this.beams) { const dx = b.p[0] - x, dz = b.p[2] - z, d = Math.hypot(dx, b.p[1] - y, dz); if (d < 160 && dx * f.x + dz * f.z > -b.p[3]) near.push([d, b]); }
+    near.sort((a, b) => a[0] - b[0]); const end = Math.min(160, near[N]?.[0] ?? 160);
+    for (let i = 0; i < N; i++) { const [d, b] = near[i] ?? []; u.uBeamC.value[i].w = b ? Math.min(1, (end - d) / (end * .25)) : 0; if (b) { u.uBeamP.value[i].fromArray(b.p); u.uBeamD.value[i].fromArray(b.d); u.uBeamC.value[i].set(...b.c, u.uBeamC.value[i].w); } }
   }
 
   blit(mat, target, clear = false) { this.quad.material = mat; this.gl.setRenderTarget(target); if (clear) this.gl.clear(); this.gl.render(this.quadScene, this.quadCam); }
@@ -174,12 +182,13 @@ export class Renderer {
     this.only('view', 'first'); U.uPass.value = 0; U.uShade.value = 1; U.uMirror.value = rt.mirror.texture; U.uCamP.value.copy(cam.position); cam.layers.set(LAYER.main); detail(cam.position.x, cam.position.z, 75, 200, 1e9, 190); see(cam, rt.main);
     // 5. fog
     this.mVol.uniforms.uInvVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).invert();
-    this.mVol.uniforms.uDepth.value = rt.main.depthTexture; this.mVol.uniforms.uSteps.value = q.steps; this.mVol.uniforms.uFrame.value = this.frame % 64; this.blit(this.mVol, rt.vol);
+    this.mVol.uniforms.uDepth.value = rt.main.depthTexture; this.mVol.uniforms.uSteps.value = q.steps; this.pickBeams(cam); this.blit(this.mVol, rt.vol);
+    const m = this.mCalm.uniforms; m.uTex.value = rt.vol.texture; m.uDepth.value = rt.main.depthTexture; m.uPx.value.set(1 / rt.vol.width, 1 / rt.vol.height); m.uNear.value = cam.near; m.uFar.value = cam.far; this.blit(this.mCalm, rt.calm);
     // 6. bloom
     let src = rt.main; rt.bloom.forEach((t, i) => { const d = this.mDown.uniforms; d.uTex.value = src.texture; d.uPx.value.set(1 / src.width, 1 / src.height); d.uFirst.value = i ? 0 : 1; d.uFloor.value = this.floor; this.blit(this.mDown, t); src = t; });
     for (let i = rt.bloom.length - 1; i > 0; i--) { const d = this.mUp.uniforms; d.uTex.value = rt.bloom[i].texture; d.uPx.value.set(1 / rt.bloom[i].width, 1 / rt.bloom[i].height); d.uGain.value = .95; this.blit(this.mUp, rt.bloom[i - 1]); }
     // 7. fog, glow, lens and tone map; 8. up to screen size when drawn smaller; 9. sharpen
-    const n = this.mFinal.uniforms; n.uTex.value = rt.main.texture; n.uBloom.value = rt.bloom[0].texture; n.uFog.value = rt.vol.texture; n.uDepth.value = rt.main.depthTexture; n.uNear.value = cam.near; n.uFar.value = cam.far; n.uWet.value = fx.wet; n.uFade.value = fx.fade; n.uExposure.value = this.exposure; n.uGlowAmt.value = this.glow; this.blit(this.mFinal, rt.ldr);
+    const n = this.mFinal.uniforms; n.uTex.value = rt.main.texture; n.uBloom.value = rt.bloom[0].texture; n.uFog.value = rt.calm.texture; n.uDepth.value = rt.main.depthTexture; n.uNear.value = cam.near; n.uFar.value = cam.far; n.uWet.value = fx.wet; n.uFade.value = fx.fade; n.uExposure.value = this.exposure; n.uGlowAmt.value = this.glow; this.blit(this.mFinal, rt.ldr);
     if (rt.up) { this.mUpscale.uniforms.uTex.value = rt.ldr.texture; this.blit(this.mUpscale, rt.up); } const e = this.mSharpen.uniforms; e.uTex.value = (rt.up ?? rt.ldr).texture; e.uSharp.value = rt.up ? .85 : .45; this.blit(this.mSharpen, null);
   }
 }

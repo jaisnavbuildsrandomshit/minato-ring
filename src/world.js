@@ -24,11 +24,13 @@ export function buildWorld(map, reverse = false) {
   const city = map.city, leaf = map.leaf ?? 'green', open = map.mood.open ?? 1, first = !!map.viaduct && !reverse; seed = map.seed ?? [...map.id].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) | 0, reverse ? 5 : 3); height.fill(0);
   [VIADUCT[0], VIADUCT[1]] = first ? map.viaduct : (map.via ?? (map.viaduct ? [.44, .55] : [0, 0])).map(v => v * track.length);
   const far = Math.max(...track.X), sea = city.sea ? far + 44 : 1e5, paint = () => city.hues ? (pick(city.hues) + .5 + 10 * Math.floor(rnd() * 7)) / 73.1 : rnd();       // the beach starts behind the easternmost street; paint picks one of the shader's ten house colours
-  const boxes = [], signs = [], lights = [], roads = [];
+  const boxes = [], signs = [], lights = [], beams = [], roads = [];
   const mesh = { pos: [], nor: [], uv: [], mat: [], col: [], idx: [] };       // merged static geometry
   const props = [], prop = (m, x, y, z, yaw) => props.push({ m, x, y, z, yaw });
   // style: 0 flats, 1 curtain glass, 2 brick, 3 industrial panel, 4 tiled office, 10 concrete, 11 metal, 12 shutter, 13 striped awning, 20 glowing. +.5 = has shopfronts
   const box = (x, y, z, yaw, hx, h, hz, style, tint = [1, 1, 1], sd = rnd()) => boxes.push(x, y, z, yaw, hx, h, hz, style, ...tint, sd);
+  /** A lamp whose light you can see in the air: where it hangs, where it points, how wide (cosine) and how far. */
+  const beam = (x, y, z, c, dir, wide, reach) => { const l = Math.hypot(...dir); beams.push({ p: [x, y, z, reach], c, d: [...dir.map(v => v / l), wide] }); };
   const light = (x, y, z, c, power, range, n = [0, 0, 0]) => lights.push({ x, y, z, r: c[0] * power, g: c[1] * power, b: c[2] * power, range, n });
   const sign = (x, y, z, yaw, w, h, d, type, uv, tint, sd = rnd()) => signs.push(x, y, z, yaw, w, h, d, type, ...uv, ...tint, sd);
 
@@ -168,7 +170,7 @@ export function buildWorld(map, reverse = false) {
     for (const s of [-58, -14, 30]) stand(s, -inner, 42); for (let s = 190; s < L - 150;) s += stand(s, rnd() < .6 ? -inner : inner, 36) ? 210 : 9;
     for (let s = 20, k = 0; s < L - 20; s += 52, k++) {      // floodlight masts
       const e = k % 2 ? 1 : -1, b = spot(s, e * 12.8), h = spot(s, e * 11.9), f = spot(s, e * 11.6); tube([b.x, 0, b.z], [b.x, 17.4, b.z], .22, .13, [4, 0], [.5, .5, .53]); box(h.x, 15.6, h.z, h.yaw, .2, 2.6, 2.3, 11, [.25, .26, .28]);
-      for (const y of [15.85, 17.05]) for (const a of [-1.55, -.52, .52, 1.55]) box(f.x + f.tx * a, y, f.z + f.tz * a, f.yaw, .12, .9, .42, 20, [30, 31, 33]); light(h.x, 16, h.z, [.92, .96, 1], 620, 64, [-e * h.rx * .5, -.86, -e * h.rz * .5]);
+      for (const y of [15.85, 17.05]) for (const a of [-1.55, -.52, .52, 1.55]) box(f.x + f.tx * a, y, f.z + f.tz * a, f.yaw, .12, .9, .42, 20, [30, 31, 33]); const aim = [-e * h.rx * .5, -.86, -e * h.rz * .5]; light(h.x, 16, h.z, [.92, .96, 1], 620, 64, aim); beam(h.x, 16.4, h.z, [2.6, 2.7, 2.9], aim, .84, 22);
     }
     for (let s = 0; s < L; s += 2) { const k = at(s).k; if (Math.abs(k) < .005) continue; const red = Math.floor(s / 2) % 2 ? [.88, .07, .09] : [.93, .93, .93];      // kerbs on both edges of a bend, tyres behind its outer wall
       for (const e of [-1, 1]) { const q = spot(s, e * 8.75); box(q.x, 0, q.z, q.yaw, .55, .035, 1.03 + Math.abs(k) * 9, 10, red); }
@@ -203,7 +205,7 @@ export function buildWorld(map, reverse = false) {
     const e = k % 2 ? 1 : -1, b = spot(s, e * 10.5), t = spot(s, e * 9.9, 8.6), h = spot(s, e * 6.2, 9.1), cool = Math.sin(s * .0043) > city.cool, col = cool ? [.78, .9, 1] : [1, .69, .40];
     tube([b.x, 0, b.z], [b.x, 7.4, b.z], .13, .08, [4, 0], [.3, .3, .32]); tube([b.x, 7.4, b.z], [t.x, 8.6, t.z], .08, .07, [4, 0], [.3, .3, .32]); tube([t.x, 8.6, t.z], [h.x, 9.1, h.z], .07, .05, [4, 0], [.3, .3, .32]);
     box(h.x, 9.02, h.z, b.yaw, .55, .1, .2, 11, [.2, .2, .22]); box(h.x, 8.985, h.z, b.yaw, .46, .035, .15, 20, col.map(v => v * 26));
-    light(h.x, 8.8, h.z, col, 135, 34, [0, -1, 0]);
+    light(h.x, 8.8, h.z, col, 135, 34, [0, -1, 0]); beam(h.x, 8.95, h.z, col.map(v => v * 4), [0, -1, 0], .82, 9.2);
   }
 
   // ---------- elevated expressway ----------
@@ -241,7 +243,7 @@ export function buildWorld(map, reverse = false) {
   // the garage shot: a straight stretch of street with nothing overhead
   let garage = first && map.garage; for (let s = L * .3; !garage && s < L; s += 4) if (!inTunnel(s) && !inTunnel(s + 30) && [-20, 0, 20, 40].every(d => Math.abs(at(s + d).k) < .003) && bridges.every(b => Math.abs(b - s) > 26)) garage = s;
   const attr = a => new Float32Array(a);
-  return { garage: garage || 80, land: city.land ?? (city.sea ? [.25, .25, .25] : null), sea, open: !!city.circuit, props: merge(props), area: [Math.min(...track.X) - 45, Math.min(...track.Z) - 45, Math.max(...track.X) + 45, Math.max(...track.Z) + 45], boxes: attr(boxes), signs: attr(signs), lights, roads: attr(roads), mesh: { pos: attr(mesh.pos), nor: attr(mesh.nor), uv: attr(mesh.uv), mat: attr(mesh.mat), col: attr(mesh.col), idx: new Uint32Array(mesh.idx) } };
+  return { garage: garage || 80, land: city.land ?? (city.sea ? [.25, .25, .25] : null), sea, open: !!city.circuit, props: merge(props), beams, area: [Math.min(...track.X) - 45, Math.min(...track.Z) - 45, Math.max(...track.X) + 45, Math.max(...track.Z) + 45], boxes: attr(boxes), signs: attr(signs), lights, roads: attr(roads), mesh: { pos: attr(mesh.pos), nor: attr(mesh.nor), uv: attr(mesh.uv), mat: attr(mesh.mat), col: attr(mesh.col), idx: new Uint32Array(mesh.idx) } };
 }
 
 // ---------- light bake: a 3D grid of coloured light with its main direction, plus a fine map for the ground ----------
