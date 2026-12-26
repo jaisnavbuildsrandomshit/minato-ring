@@ -315,14 +315,13 @@
   .hud .count b { font-size: 44vh; }
 }
 
-/* no height to spare: the four words name themselves, so the line and the visible title go */
+/* no height to spare, so the explaining line goes */
 @media (max-height: 560px) and (orientation: landscape), (max-height: 700px) and (orientation: portrait) {
   .hud .seg.diff p { display: none; }
-  .hud .seg.diff legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
 /* small upright phones: the stat bars would run up under the car's name */
-@media (max-height: 700px) and (orientation: portrait) { .hud .menu .stats { display: none; } }
+@media (max-height: 700px) and (orientation: portrait) and (max-width: 640px) { .hud .menu .stats { display: none; } }
 
 /* touch: thumbs own the lower corners, so the dash moves to the middle and the map up under the place */
 .hud.touch .dash { right: auto; left: 50%; margin-left: calc(clamp(180px, 34vmin, 320px) / -2); width: clamp(180px, 34vmin, 320px); }
