@@ -37,7 +37,7 @@ function profile(s, brakesOnly) {
 }
 const profiles = new Map();
 const profileFor = s => profiles.get(s) || profiles.set(s, profile(s)).get(s);
-/** 0 to 1: how soon this car must brake for what lies ahead. 1 means now, .25 about .85 s from now. */
+/** 0 to 1: how soon this car must brake for what lies ahead. 1 means now, .25 about 1 s from now. */
 export function brakeCue(car, i) {
   const v = car.speed, k = Math.sqrt(car.spec.mu / SPECS.kestrel.mu); if (v < 14) return 0;
   for (let n = 0; n < 4; n++) if (v > line.limit[mod(i + Math.round((.25 + n * .25) * v / ds))] * k * .98) return 1 - n / 4;
