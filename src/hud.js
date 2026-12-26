@@ -4,7 +4,7 @@ import { track } from './track.js';
 import { MAPS, mapById } from './maps.js';
 import { SPECS } from './physics.js';
 import { PARTS, LEVELS, PRICE, tune } from './upgrades.js';
-import { Wall } from './wall.js';
+import { Wall, FLIP } from './wall.js';
 import './hud.css';
 import wide from './assets/fonts/archivo/ArchivoWide-SemiBold.woff2';
 import medium from './assets/fonts/barlow-condensed/BarlowCondensed-Medium.ttf';
@@ -34,16 +34,22 @@ const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-r
 const move = (el, frames, ms, opts) => el.animate?.(frames, { duration: ms, easing: EASE, ...opts });
 const blocks = n => Array.from({ length: n }, (_, i) => `<i style="--i:${i}"></i>`).join('');
 
-/** White or night, whichever reads better on a paint. */
-const onPaint = hex => {
-  const l = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= .04 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4), y = .2126 * l[0] + .7152 * l[1] + .0722 * l[2];
-  return 1.05 / (y + .05) >= (y + .05) / .0567 ? '#fff' : '#120c24';
+const NIGHT = '#120c24';
+const lum = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).reduce((y, c, i) => y + [.2126, .7152, .0722][i] * (c <= .04 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4), 0);
+const ratio = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);
+// Each mood's sky as three hard bands, top to horizon: as loud as the game, which the light values alone are not.
+const SKIES = {
+  rain: ['#17105c', '#2b23a8', '#14d8f0'], storm: ['#0a1433', '#173f73', '#35a9b5'], clear: ['#090c38', '#17278c', '#3f63f0'], dusk: ['#4a1a99', '#f5277f', '#ff8a1f'],
+  dawn: ['#1f76e0', '#58b4f5', '#ffc12b'], day: ['#0f5fd6', '#2f95f2', '#8fe3ff'], fog: ['#0f3843', '#1d7480', '#79e0c6'], smog: ['#2a0a4d', '#7414b0', '#ff2bc4'],
 };
-/** A map mood's sky and horizon (linear light, often over 1) as screen colours. */
-const skyCss = m => {
-  const tone = v => `rgb(${v.map(c => { const x = c * (m.exposure ?? 1); return Math.round(255 * (x / (1 + x)) ** (1 / 2.2)); }).join(' ')})`;
-  return `--sky:${tone(m.sky)};--low:${tone(m.horizon ?? m.sky.map((c, i) => c * 2.5 + m.glow[i] * .03))}`;
+const skyCss = m => { const [sky, mid, low] = SKIES[m.id] ?? SKIES.dusk; return `--sky:${sky};--mid:${mid};--low:${low};`; };
+/** A block skyline of the map's own, the same every time: hashed from its id. */
+const skyline = id => {
+  let h = [...id].reduce((v, c) => Math.imul(v ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261), d = 'M0 40';
+  for (let x = 0; x < 80; x += 10) { h = Math.imul(h ^ h >>> 13, 1540483477) >>> 0; const y = 6 + (h >>> 8) % 27; d += `V${y + 5}h2V${y}h${5 + h % 2}V${y + 4}h${3 - h % 2}`; }
+  return `<svg class="town" viewBox="0 0 80 40" preserveAspectRatio="none" aria-hidden="true"><path d="${d}V40Z"/></svg>`;
 };
+
 const fmt = t => {
   if (!(t > 0)) return '–:––.––';
   const c = Math.floor(t * 100);
@@ -60,7 +66,7 @@ function outline(corners) {
   const d = corners.map((c, i) => `${i ? 'L' : 'M'}${cut(c, corners[(i + n - 1) % n])}Q${c[1]} ${-c[0]} ${cut(c, corners[(i + 1) % n])}`).join('') + 'Z';
   return { d, box: `${u0 - p} ${v0 - p} ${Math.max(...us) - u0 + 2 * p} ${Math.max(...vs) - v0 + 2 * p}`, start: cut(corners[0], corners[n - 1]) };
 }
-const drawn = (m, extra = '') => { const o = outline(m.corners); return `<svg viewBox="${o.box}" aria-hidden="true"><path pathLength="1" d="${o.d}"/>${extra && extra(o)}</svg>`; };
+const drawn = (m, extra = '') => { const o = outline(m.corners); return `${skyline(m.id)}<svg class="circuit" viewBox="${o.box}" aria-hidden="true"><path class="case" d="${o.d}"/><path class="road" pathLength="1" d="${o.d}"/>${extra && extra(o)}</svg>`; };
 
 function mapParts() {
   // Rotated a quarter turn (u = z, v = -x) so the circuit sits landscape; a rotation keeps left and right honest.
@@ -89,8 +95,9 @@ const TEMPLATE = () => `
 
 <section class="scr menu" data-scr="menu" aria-label="Garage">
   <div class="garage">
+  <div class="hero">
+  <div class="name b"><h1 data-k="carName"></h1></div>
   <div class="car plate">
-    <div class="name b"><h1 data-k="carName"></h1></div>
     <p class="b" data-k="carText"></p>
     <dl class="stats b">
       <dt>Power</dt><dd class="meter" data-k="bKw" aria-hidden="true">${blocks(10)}</dd><dd data-k="kw"></dd>
@@ -102,8 +109,9 @@ const TEMPLATE = () => `
       `<label title="${p.name}" style="--c:${p.hex}"><input type="radio" name="paint" value="${i}" aria-label="${p.name}"${i ? '' : ' checked'}><span></span></label>`).join('')}</fieldset>
     <fieldset class="tabs b"><legend class="sr">Car</legend>${radios('car', CARS.map(c => [c.id, c.name]), 'kestrel')}</fieldset>
   </div>
+  </div>
   <div class="setup plate">
-    <button class="ticket b" data-act="maps" data-k="ticket"><span class="sr">Map: </span><i data-k="ticketArt"></i><span class="on"><b data-k="mapName"></b><em data-k="mapMood"></em></span></button>
+    <button class="ticket b" data-act="maps" data-k="ticket"><span class="sr">Map: </span><i class="art" data-k="ticketArt"></i><span class="on"><b data-k="mapName"></b><em data-k="mapMood"></em></span></button>
     <fieldset class="seg b"><legend>Laps</legend>${radios('laps', [[1, '1'], [3, '3'], [5, '5']], 3)}</fieldset>
     <div class="row b"><button data-act="upgrades">Upgrades <small data-k="credits"></small></button><button data-act="online" data-k="onlineBtn">Online</button></div>
     <button class="primary race-go b" data-act="start">Race</button>
@@ -115,7 +123,7 @@ const TEMPLATE = () => `
 <section class="scr maps" data-scr="maps" aria-label="Maps">
   <header class="b"><h2>Pick a map</h2><fieldset class="seg way"><legend class="sr">Direction</legend>${radios('rev', [[0, 'Forwards'], [1, 'Reversed']], 0)}</fieldset><button class="primary" data-act="closeMaps">Done</button></header>
   <div class="preview b" data-k="preview"></div>
-  <fieldset class="cards b"><legend class="sr">Map</legend>${[['Race tracks', true], ['City', false]].map(([title, open]) => `<h3>${title}</h3>` + MAPS.filter(m => !!m.city.circuit === open).map(m => `<label><input type="radio" name="map" value="${m.id}"><span style="${skyCss(m.mood)}">${drawn(m)}<b>${m.name}</b><em>${m.mood.name}</em></span></label>`).join('')).join('')}</fieldset>
+  <fieldset class="cards b"><legend class="sr">Map</legend>${[['Race tracks', true], ['City', false]].map(([title, open]) => `<h3>${title}</h3>` + MAPS.filter(m => !!m.city.circuit === open).map(m => `<label><input type="radio" name="map" value="${m.id}"><span style="${skyCss(m.mood)}"><i class="art">${drawn(m)}</i><b>${m.name}</b><em>${m.mood.name}</em></span></label>`).join('')).join('')}</fieldset>
 </section>
 
 <section class="scr upgrades" data-scr="upgrades" aria-label="Upgrades">
@@ -162,6 +170,7 @@ const TEMPLATE = () => `
   </dl>
   <div class="map fly" data-k="map">${mapParts()}</div>
   <div class="dash fly" role="img" aria-label="Speed, revs, gear and nitro">
+    <div class="brake" data-k="brake"><i></i><i></i><i></i><i></i><b>Brake</b></div>
     <div class="revs" data-k="revs">${blocks(REVS)}</div>
     <div class="readout"><b class="gear" data-k="gear">N</b><b class="speed" data-k="speed">0</b><span class="unit">km/h</span></div>
     <div class="nitro" data-k="boost">${blocks(TANK)}</div>
@@ -234,7 +243,7 @@ export class Hud {
       if (b) this.#act(b.dataset.act);
       const part = e.target.closest('button[data-buy]'); if (part) { this.h.buy?.(this.sel.car, +part.dataset.buy); this.parts(); }
     });
-    el.addEventListener('pointerover', e => { const card = e.target.closest('.cards label'); if (card && !card.contains(e.relatedTarget)) this.#draw(card.querySelector('path'), 500); });
+    el.addEventListener('pointerover', e => { const card = e.target.closest('.cards label'); if (card && !card.contains(e.relatedTarget)) this.#draw(card.querySelector('.road'), 500); });
     this.k.enter.addEventListener('submit', e => { e.preventDefault(); this.h.joinRoom?.(this.k.enter.code.value, this.k.enter.nick.value); });
     // Up and down walk the buttons on the overlay screens; radios already take arrows natively.
     el.addEventListener('keydown', e => {
@@ -284,7 +293,14 @@ export class Hud {
       return;
     } else return;
     this.#showCar();
+    if (this.current === 'menu') this.#splash(name);
     this.onCar?.(this.sel.car, this.sel.paint); this.h.picked?.();
+  }
+
+  /** A new car bursts in where the camera holds it (see its view offset); a new paint sweeps past below. */
+  #splash(what) {
+    const { hex, trim, glow } = PAINTS[this.sel.paint], wide = innerWidth / innerHeight > 1.15;
+    if (what === 'car') this.wall.burst(wide ? .66 : .5, wide ? .58 : .3, [hex, hex, trim, glow]); else this.wall.swipe(hex);
   }
 
   /** Sets the menu from a saved choice; unknown values are ignored. */
@@ -303,13 +319,15 @@ export class Hud {
     if (this.current !== 'maps') return;
     const m = mapById(this.sel.map), p = this.k.preview;
     p.style.cssText = skyCss(m.mood);
-    p.innerHTML = drawn(m, o => this.calm ? `<circle r="24" cx="${o.start.split(' ')[0]}" cy="${o.start.split(' ')[1]}"/>` : `<circle r="24"><animateMotion dur="7s" repeatCount="indefinite" path="${o.d}"/></circle>`) + `<h3>${m.name}</h3><p>${m.mood.name}, ${m.corners.length} corners${this.sel.rev ? ', reversed' : ''}</p>`;
-    this.#draw(p.querySelector('path'), 900);
+    p.innerHTML = `<i class="art">${drawn(m, o => this.calm ? `<circle r="24" cx="${o.start.split(' ')[0]}" cy="${o.start.split(' ')[1]}"/>` : `<circle r="24"><animateMotion dur="7s" repeatCount="indefinite" path="${o.d}"/></circle>`)}</i><h3>${m.name}</h3><p>${m.mood.name}, ${m.corners.length} corners${this.sel.rev ? ', reversed' : ''}</p>`;
+    this.#draw(p.querySelector('.road'), 900);
   }
 
   #showCar() {
     const c = CARS.find(x => x.id === this.sel.car), k = this.k, paint = PAINTS[this.sel.paint], st = this.el.style;
-    st.setProperty('--paint', paint.hex); st.setProperty('--trim', paint.trim); st.setProperty('--glow', paint.glow); st.setProperty('--on', onPaint(paint.hex));
+    st.setProperty('--paint', paint.hex); st.setProperty('--trim', paint.trim); st.setProperty('--glow', paint.glow); st.setProperty('--on', ratio('#ffffff', paint.hex) >= ratio(NIGHT, paint.hex) ? '#fff' : NIGHT);
+    const dull = ratio(paint.hex, NIGHT) < 3;   // Graphite would vanish into the night panels, so its buttons take the glow
+    st.setProperty('--fill', dull ? paint.glow : paint.hex); st.setProperty('--fill-on', dull ? NIGHT : ratio('#ffffff', paint.hex) >= ratio(NIGHT, paint.hex) ? '#fff' : NIGHT);
     this.#name(c);
     k.carText.textContent = c.text;
     const base = SPECS[c.id], s = tune(base, this.garage.levels(c.id)), kw = s.power / 1000, sprint = c.sprint * (s.mass / base.mass) / Math.sqrt(s.power / base.power) / Math.sqrt(s.mu / base.mu);
@@ -330,6 +348,7 @@ export class Hud {
     h.replaceChildren(...[...c.name].map(l => Object.assign(document.createElement('span'), { textContent: l })));
     h.parentNode.querySelector('.ghost')?.remove();
     if (!ghost) return;
+    move(h, [{ transform: 'scale(1.25)' }, { transform: 'scale(.96)', offset: .7 }, { transform: 'none' }], 320);   // the slam
     ghost.className = 'ghost'; ghost.removeAttribute('data-k'); ghost.setAttribute('aria-hidden', 'true'); h.parentNode.appendChild(ghost);
     [...ghost.children].forEach((l, i) => move(l, [{ transform: 'none', opacity: 1 }, { transform: `translateX(${-60 * dir}px)`, opacity: 0 }], 160, { delay: i * 15, fill: 'both' }));
     [...h.children].forEach((l, i) => move(l, [{ transform: `translateX(${70 * dir}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 260, { delay: 60 + i * 15, fill: 'backwards' }));
@@ -389,7 +408,7 @@ export class Hud {
       s.classList.toggle('on', on);
       s.inert = s.dataset.scr !== name;
     }
-    if (name === 'loading') { const { hex: paint, trim } = PAINTS[this.sel.paint]; this.wall.shut('back', { paint, trim }); this.#loadArt(); }
+    if (name === 'loading') { const { hex: paint, trim } = PAINTS[this.sel.paint]; this.wall.shut('back', { paint, trim }); this.wall.plain(); this.#loadArt(); }
     else { this.wall.open(); if (from === 'loading') this.booting = false; }
     this.release?.();
     document.activeElement?.blur?.();
@@ -414,8 +433,12 @@ export class Hud {
   #loadArt() {
     const m = this.loadMap, o = outline(m.corners), [x, y] = o.start.split(' ');
     this.k.loadName.textContent = this.booting ? 'Minato Ring' : m.name;
-    this.k.loadTrack.innerHTML = `<svg viewBox="${o.box}" aria-hidden="true"><path class="rim" d="${o.d}"/><path class="bed" d="${o.d}"/><path class="run" data-k="run" pathLength="1" d="${o.d}"/><rect x="${x - 34}" y="${y - 34}" width="68" height="68"/></svg>`;
+    this.k.loadTrack.innerHTML = `<svg viewBox="${o.box}" aria-hidden="true"><path class="rim" pathLength="1" d="${o.d}"/><path class="bed" pathLength="1" d="${o.d}"/><path class="run" data-k="run" pathLength="1" d="${o.d}"/><rect x="${x - 34}" y="${y - 34}" width="68" height="68"/></svg>`;
     this.k.run = this.k.loadTrack.querySelector('.run'); delete this.cache.load;
+    if (this.calm) return;
+    const wait = { delay: this.booting ? 0 : FLIP, fill: 'backwards', easing: 'ease-in-out' };   // after the kerb has turned over
+    for (const p of this.k.loadTrack.querySelectorAll('.rim, .bed')) move(p, [{ strokeDasharray: 1, strokeDashoffset: 1 }, { strokeDasharray: 1, strokeDashoffset: 0 }], 320, wait);
+    for (const p of this.k.loadTrack.querySelectorAll('.run, rect')) move(p, [{ opacity: 0 }, { opacity: 1 }], 120, wait);
   }
 
   loading(progress01, text) {
@@ -479,6 +502,7 @@ export class Hud {
   #newRace() {
     this.best = 0; this.place = 0; this.gear = null; this.drifting = 0; this.k.drift.hidden = this.k.bank.hidden = this.k.pop.hidden = true;
     delete this.cache.driftPts; delete this.cache.pos; delete this.cache.gear; this.wall.calmDown();
+    this.#light('brake', 0); this.k.brake.classList.remove('show', 'now');
   }
 
   update(d) {
@@ -487,6 +511,8 @@ export class Hud {
     if (c.kmh !== kmh) { c.kmh = kmh; this.#node('speed').data = kmh; }
     const gear = d.gear < 0 ? 'R' : d.gear === 0 ? 'N' : d.gear;
     if (c.gear !== gear) { c.gear = gear; k.gear.textContent = gear; if (this.gear !== null && !this.calm) move(k.gear, [{ transform: 'scale(1.45)' }, { transform: 'none' }], 180); this.gear = gear; }
+    const cue = d.brake >= 1 ? 4 : d.brake > 0 ? Math.ceil(d.brake * 3) : 0;
+    if ((c.brake ?? 0) !== cue) { this.#light('brake', cue); k.brake.classList.toggle('show', cue > 0); k.brake.classList.toggle('now', cue === 4); }
     this.#light('revs', Math.round(Math.min(1, Math.max(0, d.rpm01 || 0)) * REVS));
     this.#light('boost', Math.round(Math.min(1, Math.max(0, d.boost || 0)) * TANK));
     if (c.mode !== d.boostMode) { c.mode = d.boostMode; k.boost.classList.toggle('burn', d.boostMode === 'on'); k.boost.classList.toggle('wake', d.boostMode === 'wake'); k.boostText.textContent = d.boostMode === 'wake' ? 'Slipstream' : 'Nitro'; }

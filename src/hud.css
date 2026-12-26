@@ -1,7 +1,7 @@
 /* Built like the world: chunky blocks, kerb stripes and the paint of the chosen car (--paint, --trim, --glow come from hud.js). */
 .hud {
   --night: #120c24; --night2: #1e1538; --raised: #372b62; --ink: #f6f4ff; --dim: #b3abcc; --red: #ff3b30;
-  --paint: #e01020; --trim: #fff4e8; --glow: #ff3a2a; --on: #fff;
+  --paint: #e01020; --trim: #fff4e8; --glow: #ff3a2a; --on: #fff; --fill: #e01020; --fill-on: #fff;
   --m: clamp(12px, 2.4vmin + 2px, 40px);
   --u: clamp(13px, 1.25vmin + 6.4px, 24px); /* type unit */
   --l: max(var(--m), env(safe-area-inset-left)); --r: max(var(--m), env(safe-area-inset-right));
@@ -28,27 +28,29 @@
 .hud legend { color: var(--dim); margin-bottom: .3em; }
 
 /* stepped corners, to match the blocks. --d is the depth of the side below a block, kept inside the cut */
-.hud .plate, .hud button, .hud label > span, .hud .upgrades li, .hud .lobby li, .hud .code b, .hud .gear {
+.hud .plate, .hud button::before, .hud label > span, .hud .upgrades li, .hud .lobby li, .hud .code b, .hud .gear, .hud .times, .hud .place p, .hud .unit, .hud .dash p {
   --d: 0px;
   clip-path: polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% + var(--d) - 4px), calc(100% - 4px) calc(100% + var(--d) - 4px), calc(100% - 4px) calc(100% + var(--d)), 4px calc(100% + var(--d)), 4px calc(100% + var(--d) - 4px), 0 calc(100% + var(--d) - 4px));
 }
 .hud .plate { position: absolute; background: var(--night); }
 
 /* anything you can press is a block with thickness */
-.hud button, .hud label > span {
-  --d: 6px; --face: var(--raised); --side: #090515;
-  display: block; background: var(--face); box-shadow: 0 var(--d) 0 var(--side); margin-bottom: 6px;
-  transition: transform .06s, background-color .3s, color .3s;
-}
-.hud button { pointer-events: auto; cursor: pointer; font: 600 1.15em/1 var(--thin); color: var(--ink); border: 0; padding: .6em 1em; min-height: 44px; }
+.hud button, .hud label > span { --d: 6px; --face: var(--raised); --side: #090515; margin-bottom: 6px; transition: transform .06s, color .3s; }
+:where(.hud button) { position: relative; isolation: isolate; }
+.hud button::before { content: ''; position: absolute; inset: 0 0 calc(-1 * var(--d)) 0; z-index: -1; background: var(--face); box-shadow: inset 0 3px 0 var(--lip, transparent), inset 0 calc(-1 * var(--d)) 0 var(--side); transition: background-color .3s; }
+.hud label > span { display: block; background: var(--face); box-shadow: 0 var(--d) 0 var(--side); transition: transform .06s, background-color .3s, color .3s; }
+.hud button { display: block; background: none; pointer-events: auto; cursor: pointer; font: 600 1.15em/1 var(--thin); color: var(--ink); border: 0; padding: .6em 1em; min-height: 44px; }
 .hud button:hover, .hud label:hover > span { --d: 8px; transform: translateY(-2px); }
 .hud button:active, .hud label:active > span { --d: 0px; transform: translateY(6px); }
-.hud button.primary { --face: var(--paint); --side: color-mix(in srgb, var(--paint) 48%, #000); color: var(--on); font-family: var(--wide); box-shadow: inset 0 3px 0 var(--glow), 0 var(--d) 0 var(--side); }
-.hud button:disabled { --d: 0px; transform: none; cursor: default; background: transparent; box-shadow: inset 0 0 0 2px var(--raised); color: var(--dim); }
-.hud :focus-visible { outline: 3px solid currentColor; outline-offset: -6px; }
+.hud button.primary { --face: var(--fill); --side: color-mix(in srgb, var(--fill) 48%, #000); --lip: var(--glow); color: var(--fill-on); font-family: var(--wide); }
+.hud button:disabled { --d: 0px; transform: none; cursor: default; color: var(--dim); }
+.hud button:disabled::before { background: transparent; box-shadow: inset 0 0 0 2px var(--raised); }
+/* focus is an ink ring outside the block; selection is colour and height */
+.hud :focus-visible, .hud label:not(.field):has(input:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
+.hud label:has(input:focus-visible) { z-index: 1; }
 .hud label { pointer-events: auto; cursor: pointer; position: relative; }
 .hud label input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; z-index: 1; }
-.hud label input:focus-visible + span { outline: 3px solid currentColor; outline-offset: -6px; }
+.hud label input:focus-visible { outline: 0; }
 .hud .seg { display: flex; gap: 4px; }
 .hud .seg legend { float: left; min-width: 3.4em; flex: none; margin: 0 4px 6px 0; align-self: center; }
 .hud .seg label { flex: auto; }
@@ -58,12 +60,13 @@
 /* garage: the car is the hero, so the two columns keep to the edges */
 .hud .garage { display: contents; }
 .hud h1, .hud h2, .hud h3 { font-family: var(--wide); font-weight: 600; letter-spacing: -.01em; }
-.hud .menu .car { left: var(--l); bottom: var(--b); width: min(23em, 46vw); padding: .9em 1.1em .7em; }
-.hud .name { position: relative; white-space: nowrap; }
-.hud .name h1, .hud .name .ghost { font-size: clamp(34px, 11.5vmin, 120px); line-height: .98; }
+.hud .hero { position: absolute; left: var(--l); bottom: var(--b); width: min(23em, 46vw); }
+.hud .menu .car { position: static; padding: .9em 1.1em .7em; }
+.hud .name { position: relative; white-space: nowrap; width: max-content; margin: 0 0 .5vmin 1.1em; font-size: var(--u); text-shadow: 3px 0 0 var(--night), -3px 0 0 var(--night), 0 3px 0 var(--night), 0 -3px 0 var(--night), 3px 3px 0 var(--night), -3px -3px 0 var(--night), 3px -3px 0 var(--night), -3px 3px 0 var(--night), 0 8px 0 var(--night); }
+.hud .name h1, .hud .name .ghost { font-size: clamp(34px, 15vmin, 180px); line-height: .98; transform-origin: left bottom; }
 .hud .name span { display: inline-block; }
 .hud .name .ghost { position: absolute; left: 0; top: 0; }
-.hud .car p { margin: .3em 0 .7em; min-height: 2.5em; }
+.hud .car p { margin: 0 0 .6em; min-height: 2.5em; font-size: 1.1em; text-wrap: balance; }
 .hud .stats { display: grid; grid-template-columns: auto 1fr auto; gap: .2em .9em; align-items: center; margin-bottom: .8em; }
 .hud .stats dt { color: var(--dim); }
 .hud .stats dd:nth-of-type(2n) { text-align: right; font: 600 .95em/1.3 var(--wide); min-width: 5.4em; }
@@ -74,21 +77,25 @@
 .hud .paints { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-bottom: .35em; }
 .hud .paints legend { float: left; grid-column: 1 / -1; width: 100%; margin: 0; }
 .hud .paints legend output { color: var(--ink); margin-left: .5em; font-weight: 600; }
-.hud .paints label { padding-top: 6px; }
+.hud .paints label { padding-top: 8px; }
+.hud .paints label:has(input:checked)::after { content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 5px; background: var(--ink); }
 .hud .paints span { --d: 6px; --face: var(--c); height: 2em; box-shadow: inset 0 4px 0 rgba(255, 255, 255, .34), inset -4px 0 0 rgba(0, 0, 0, .28), 0 var(--d) 0 color-mix(in srgb, var(--c) 45%, #000); }
-.hud .paints input:checked + span { --d: 12px; transform: translateY(-6px); }
-.hud .paints input:focus-visible + span { outline-color: #fff; }
+.hud .paints input:checked + span { transform: translateY(-8px); }
 .hud .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .hud .tabs span { --d: 4px; text-align: center; padding: .34em .1em; font-weight: 600; margin-bottom: 4px; }
 .hud .tabs input:checked + span { --face: var(--glow); color: var(--night); }
 
 .hud .menu .setup { right: var(--r); bottom: var(--b); width: min(18em, 44vw); padding: .8em .9em .5em; display: flex; flex-direction: column; gap: .55em; }
 .hud button.ticket { padding: 0; display: grid; grid-template-columns: 5.6em 1fr; align-items: stretch; text-align: left; --face: var(--night2); }
-.hud .ticket i, .hud .preview, .hud .cards span { background: linear-gradient(var(--sky) 0 52%, color-mix(in srgb, var(--sky), var(--low)) 52% 72%, var(--low) 72%); }
-.hud .ticket i { display: block; height: 4.6em; padding: .3em; }
-.hud .ticket svg { width: 100%; height: 100%; }
-.hud .ticket svg path, .hud .cards svg path, .hud .preview svg path { fill: none; stroke: #fff; stroke-linejoin: round; }
-.hud .ticket svg path { stroke-width: 40; }
+.hud .art, .hud .preview { background: linear-gradient(var(--sky) 0 46%, var(--mid) 46% 70%, var(--low) 70%); }
+.hud .art { display: block; position: relative; min-height: 0; overflow: hidden; }
+.hud .art .town { position: absolute; left: 0; bottom: 0; width: 100%; height: 46%; fill: color-mix(in srgb, var(--sky) 72%, #000); }
+.hud .art .circuit { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hud .ticket i { height: 4.6em; }
+.hud .ticket .circuit { padding: .35em; }
+.hud .circuit path { fill: none; stroke: #fff; stroke-linejoin: round; }
+.hud .circuit .case { stroke: var(--night); }
+.hud .ticket .road { stroke-width: 40; } .hud .ticket .case { stroke-width: 90; }
 .hud .ticket .on { display: flex; flex-direction: column; justify-content: center; gap: .1em; padding: 0 .7em; min-width: 0; }
 .hud .ticket b { font: 600 .82em/1.2 var(--wide); }
 .hud .ticket em { font-style: normal; font-weight: 500; font-size: .9em; color: var(--dim); }
@@ -107,8 +114,10 @@
 .hud .maps h2 { margin-right: auto; font-size: 2.3em; line-height: 1; }
 .hud .way { width: 15em; }
 .hud .preview { display: flex; flex-direction: column; padding: 1.2em; min-height: 0; margin-bottom: 6px; border-bottom: 10px solid var(--paint); }
-.hud .preview svg { flex: 1; min-height: 0; width: 100%; overflow: visible; }
-.hud .preview svg path { stroke-width: 34; }
+.hud .preview .art { flex: 1; margin: -1.2em -1.2em .6em; background: none; }
+.hud .preview .town { height: 40%; }
+.hud .preview .circuit { padding: 1.4em 1.4em 2.4em; }
+.hud .preview .road { stroke-width: 34; } .hud .preview .case { stroke-width: 66; }
 .hud .preview circle { fill: var(--glow); stroke: var(--night); stroke-width: 10; }
 .hud .preview h3, .hud .preview p { align-self: flex-start; background: var(--night); padding: .1em .45em; }
 .hud .preview h3 { font-size: clamp(22px, 5.4vmin, 58px); line-height: 1.1; }
@@ -118,8 +127,8 @@
 .hud .cards span { --d: 6px; display: grid; grid-template-rows: minmax(0, 1fr) auto auto; height: 10.5em; box-shadow: 0 var(--d) 0 #090515; }
 .hud .cards label:hover > span { transform: translateY(-4px); --d: 10px; }
 .hud .cards label:active > span { transform: translateY(4px); --d: 2px; }
-.hud .cards svg { width: 100%; height: 100%; min-height: 0; padding: .6em; }
-.hud .cards svg path { stroke-width: 30; }
+.hud .cards .circuit { padding: .7em; }
+.hud .cards .road { stroke-width: 30; } .hud .cards .case { stroke-width: 70; }
 .hud .cards b, .hud .cards em { background: var(--night); padding: 0 .6em; font-style: normal; white-space: nowrap; overflow: hidden; }
 .hud .cards b { font: 600 .82em/1.9 var(--wide); }
 .hud .cards em { color: var(--dim); padding-bottom: .25em; }
@@ -127,28 +136,29 @@
 .hud .cards input:checked + span :is(b, em) { background: var(--glow); color: var(--night); }
 
 /* upgrades, online, pause and finish: a solid sheet on the left with a kerb down its edge */
-.hud .upgrades::before, .hud .online::before, .hud .paused::before, .hud .finish::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: calc(var(--sheet) + var(--l) + 1.4em); background: var(--night); border-right: 10px solid transparent; border-image: var(--kerb) 1; }
-.hud .upgrades, .hud .online { --sheet: min(26em, 100vw - var(--l) * 2 - 1.4em - 10px); }
-.hud .paused { --sheet: min(22em, 100vw - var(--l) * 2 - 1.4em - 10px); background: rgba(18, 12, 36, .45); }
-.hud .finish { --sheet: min(31em, 100vw - var(--l) * 2 - 1.4em - 10px); }
-.hud .sheet { position: absolute; left: var(--l); top: 0; bottom: 0; width: var(--sheet); display: flex; flex-direction: column; justify-content: safe center; gap: .45em; overflow: hidden auto; pointer-events: auto; padding: var(--t) 8px var(--b) 0; }
+.hud .upgrades::before, .hud .online::before, .hud .paused::before, .hud .finish::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: calc(var(--sheet) + var(--l) + var(--u) * 1.4); background: var(--night); border-right: 10px solid transparent; border-image: var(--kerb) 1; }
+.hud .upgrades, .hud .online { --sheet: min(calc(var(--u) * 33), 100vw - var(--l) * 2 - var(--u) * 1.4 - 10px); }
+.hud .paused { --sheet: min(calc(var(--u) * 29), 100vw - var(--l) * 2 - var(--u) * 1.4 - 10px); background: rgba(18, 12, 36, .45); }
+.hud .finish { --sheet: min(calc(var(--u) * 38), 100vw - var(--l) * 2 - var(--u) * 1.4 - 10px); }
+.hud .sheet { font-size: 1.2em; position: absolute; left: calc(var(--l) - 8px); top: 0; bottom: 0; width: calc(var(--sheet) + 8px); display: flex; flex-direction: column; justify-content: safe center; gap: .45em; overflow: hidden auto; pointer-events: auto; padding: var(--t) 8px var(--b); }
 .hud .sheet > * { flex: none; }
-.hud .sheet h2 { font-size: clamp(26px, 6.4vmin, 68px); line-height: 1; margin-bottom: .2em; }
+.hud .sheet h2 { font-size: clamp(28px, 9vmin, 108px); line-height: 1; margin-bottom: .2em; }
 .hud .sheet > button { text-align: left; }
-.hud .sheet > button.primary { font-size: 1.4em; min-height: 56px; }
+.hud .sheet > button { min-height: 2.9em; }
+.hud .sheet > button.primary { font-size: 1.4em; min-height: 2.8em; }
 .hud .sheet .hint { color: var(--dim); }
 .hud .money { font: 600 1.5em/1.2 var(--wide); }
 .hud .upgrades ul { list-style: none; display: grid; gap: 6px; }
-.hud .upgrades li { display: grid; grid-template-columns: 1fr auto 5.2em; gap: .8em; align-items: center; background: var(--night2); padding: .6em .8em .4em; }
+.hud .upgrades li { display: grid; grid-template-columns: 1fr auto 4.8em; gap: .8em; align-items: center; background: var(--night2); padding: 1.05em .8em .85em; }
 .hud .upgrades li b { display: block; font-size: 1.3em; }
 .hud .upgrades li span { color: var(--dim); }
 .hud .upgrades li button { padding: .5em .3em; }
 .hud .pips { display: flex; gap: 5px; }
-.hud .pips i { width: 2em; height: 2em; background: var(--raised); box-shadow: inset 0 4px 0 rgba(0, 0, 0, .35); }
+.hud .pips i { width: max(40px, 2.2em); height: max(40px, 2.2em); background: var(--raised); box-shadow: inset 0 4px 0 rgba(0, 0, 0, .35); }
 .hud .pips i.on { background: var(--glow); box-shadow: inset 0 3px 0 rgba(255, 255, 255, .45), inset -3px -3px 0 rgba(0, 0, 0, .3); }
-.hud .enter { display: grid; gap: .8em; }
+.hud .enter { display: grid; gap: 1.1em; }
 .hud .field { display: grid; gap: .35em; color: var(--dim); cursor: auto; }
-.hud .field input { position: static; opacity: 1; width: 100%; min-width: 0; height: 48px; cursor: text; pointer-events: auto; -webkit-user-select: text; user-select: text; padding: 0 .7em; font: 600 1.25em var(--thin); color: var(--ink); background: #090515; border: 2px solid #6d5fa3; border-radius: 0; margin-bottom: 6px; }
+.hud .field input { position: static; opacity: 1; width: 100%; min-width: 0; height: 2.9em; cursor: text; pointer-events: auto; -webkit-user-select: text; user-select: text; padding: 0 .7em; font: 600 1.25em var(--thin); color: var(--ink); background: #090515; border: 2px solid #6d5fa3; border-radius: 0; margin-bottom: 6px; }
 .hud .field input:focus-visible { border-color: var(--glow); outline-offset: -5px; }
 .hud .field span { display: flex; gap: 8px; }
 .hud .field [name=code] { text-transform: uppercase; letter-spacing: .14em; }
@@ -160,17 +170,19 @@
 .hud .lobby li span { color: var(--dim); }
 .hud .net-only, .hud.net .solo-only { display: none; }
 .hud.net .net-only { display: block; color: var(--dim); }
-.hud .paused .seg { margin-top: .6em; }
+.hud .paused .seg { margin-top: .3em; }
+.hud .paused .keys { margin-top: .2em; gap: .15em 1em; line-height: 1.2; }
+.hud .paused .sheet > button { min-height: 2.6em; }
 .hud .keys { display: grid; grid-template-columns: auto 1fr; gap: .3em 1em; margin-top: .6em; }
 .hud .keys dt { color: var(--dim); }
 .hud.touch .keys { display: none; }
 .hud .medal { font: 600 clamp(64px, 24vmin, 240px)/.92 var(--wide); letter-spacing: -.03em; color: var(--glow); transform-origin: left; }
-.hud .finish h2 { font-size: clamp(22px, 4.6vmin, 46px); }
+.hud .finish h2 { font-size: clamp(22px, 5.4vmin, 60px); }
 .hud .finish p { font-size: 1.2em; color: var(--dim); }
 .hud .finish p.medal { font-size: clamp(64px, 24vmin, 240px); color: var(--glow); }
 .hud .finish p.earned { color: var(--ink); font: 600 1.3em/1.3 var(--wide); }
 .hud table { border-collapse: separate; border-spacing: 0 3px; font-size: 1.15em; margin-bottom: .5em; }
-.hud td { padding: .24em .7em; background: var(--night2); }
+.hud td { padding: .34em .7em; background: var(--night2); }
 .hud td:first-child { width: 2.6em; color: var(--dim); }
 .hud td:last-child { text-align: right; font-weight: 600; }
 .hud tr.me td { background: var(--paint); color: var(--on); font-weight: 600; box-shadow: inset 0 2px 0 var(--glow), inset 0 -2px 0 var(--glow); }
@@ -203,12 +215,12 @@
 .hud .slot b { display: inline-block; font-weight: 600; }
 .hud .slot .ghost { position: absolute; left: 0; top: 0; }
 .hud .place .big > span:last-child { font: 600 clamp(22px, 5vmin, 48px)/1 var(--wide); }
-.hud .place p { font-size: 1.35em; font-weight: 600; margin: .2em 0 .45em; text-shadow: var(--fine); }
+.hud .place p { font-size: 1.35em; font-weight: 600; margin: .2em 0 .35em; width: fit-content; padding: .05em .45em; background: var(--night); text-shadow: none; }
 .hud .kerb { display: flex; gap: 2px; padding: 2px; background: var(--night); width: clamp(120px, 24vmin, 250px); }
 .hud .kerb i { flex: 1; height: clamp(8px, 1.5vmin, 14px); background: var(--raised); }
 .hud .kerb i.on { background: var(--paint); }
 .hud .kerb i.on:nth-child(even) { background: var(--trim); }
-.hud .times { right: var(--r); top: var(--t); display: grid; grid-template-columns: auto auto; gap: .1em 1em; align-items: baseline; font-weight: 600; font-size: 1.15em; text-shadow: var(--fine); }
+.hud .times { right: var(--r); top: var(--t); display: grid; grid-template-columns: auto auto; gap: .05em 1em; align-items: baseline; font-weight: 600; font-size: 1.15em; background: var(--night); padding: .35em .7em .45em; }
 .hud .times dd { text-align: right; min-width: 5.6em; font: 600 1.05em/1.35 var(--wide); position: relative; isolation: isolate; }
 .hud .times .now { font-size: 2em; line-height: 1.1; }
 .hud .times .best::before { content: ''; position: absolute; inset: 0 -.4em; background: var(--glow); opacity: 0; z-index: -1; }
@@ -231,12 +243,19 @@
 .hud .readout { display: flex; align-items: flex-end; justify-content: flex-end; gap: .35em; margin: .25em 0 .35em; }
 .hud .gear { margin-right: auto; align-self: center; min-width: 1.5em; text-align: center; background: var(--night); font: 600 clamp(24px, 6.4vmin, 66px)/1.35 var(--wide); color: var(--glow); text-shadow: none; }
 .hud .speed { font: 600 clamp(48px, 13.5vmin, 140px)/.82 var(--wide); letter-spacing: -.03em; min-width: 3ch; text-align: right; }
-.hud .unit { font-weight: 600; font-size: 1.15em; line-height: .9; text-shadow: var(--fine); }
+.hud .unit { font-weight: 600; font-size: 1.15em; line-height: 1; padding: .1em .3em; background: var(--night); text-shadow: none; }
 .hud .nitro { gap: 3px; padding: 3px; background: var(--night); }
 .hud .nitro i { flex: 1; height: clamp(12px, 2.8vmin, 28px); background: var(--raised); }
 .hud .nitro i.on { background: var(--glow); opacity: .82; }
 .hud .nitro.burn i.on { opacity: 1; box-shadow: inset 0 4px 0 rgba(255, 255, 255, .7); }
-.hud .dash p { font-weight: 600; text-align: right; margin-top: .15em; font-size: 1.15em; text-shadow: var(--fine); }
+.hud .dash p { font-weight: 600; font-size: 1.15em; width: fit-content; margin: .2em 0 0 auto; padding: .05em .45em; background: var(--night); text-shadow: none; }
+.hud .brake { display: flex; justify-content: flex-end; align-items: center; gap: 3px; margin-bottom: 5px; visibility: hidden; }
+.hud .brake.show { visibility: visible; }
+.hud .brake i { width: clamp(24px, 5.6vmin, 60px); height: clamp(22px, 5vmin, 52px); background: var(--night); clip-path: polygon(0 0, 30% 0, 30% 20%, 50% 20%, 50% 40%, 70% 20%, 70% 0, 100% 0, 100% 40%, 80% 40%, 80% 60%, 65% 60%, 65% 80%, 50% 80%, 50% 100%, 35% 80%, 35% 60%, 20% 60%, 20% 40%, 0 40%); }
+.hud .brake i.on { background: var(--paint); }
+.hud .brake i.on:nth-child(even) { background: var(--trim); }
+.hud .brake b { order: -1; margin-right: .3em; padding: 0 .4em; background: var(--red); color: #fff; font: 600 clamp(19px, 4vmin, 42px)/1.3 var(--wide); text-shadow: none; visibility: hidden; }
+.hud .brake.now b { visibility: visible; }
 .hud .nitro.burn + p, .hud .nitro.wake + p { color: var(--glow); }
 
 .hud .tags span { position: absolute; left: 0; top: 0; padding: .1em .5em; background: var(--night); font-weight: 600; white-space: nowrap; }
@@ -268,18 +287,19 @@
   .hud { --u: 13px; --m: 10px; }
   .hud .menu .car, .hud .menu .setup { padding: .5em .7em .35em; }
   .hud .menu .setup { gap: .3em; }
-  .hud .name h1, .hud .name .ghost { font-size: clamp(30px, 10vmin, 48px); }
+  .hud .name h1, .hud .name .ghost { font-size: clamp(30px, 11vh, 52px); }
   .hud .car p { margin: .15em 0 .3em; min-height: 0; }
   .hud .stats { gap: 0 .8em; margin-bottom: .3em; }
   .hud .paints span { height: 1.6em; }
   .hud .paints { margin-bottom: 0; }
   .hud .ticket i { height: 3.4em; }
   .hud button.race-go { font-size: 1.8em; }
-  .hud .sheet { gap: .25em; }
+  .hud .sheet { gap: .25em; font-size: 1em; }
+  .hud .sheet h2 { font-size: clamp(26px, 9vmin, 46px); }
   .hud .sheet button, .hud .sheet > button.primary { min-height: 44px; padding: .4em .9em; font-size: 1.1em; }
   .hud .upgrades li { padding: .25em .7em .05em; }
   .hud .upgrades li b { font-size: 1.1em; }
-  .hud .pips i { width: 1.6em; height: 1.6em; }
+  .hud .pips i { width: 40px; height: 40px; }
   .hud .medal, .hud .finish p.medal { font-size: 64px; }
   .hud table { font-size: 1em; border-spacing: 0 2px; }
   .hud td { padding: 0 .6em; }
@@ -299,7 +319,7 @@
 .hud .steer i { width: 48px; height: 48px; background: var(--ink); box-shadow: inset 0 -6px 0 var(--dim); }
 .hud .pedals { position: absolute; right: var(--r); bottom: var(--b); display: grid; grid-template-columns: repeat(2, clamp(68px, 17vmin, 108px)); grid-template-rows: clamp(52px, 13vmin, 86px) clamp(74px, 20vmin, 128px); gap: 10px; z-index: 2; }
 .hud .pedal { touch-action: none; padding: 0; margin: 0; }
-.hud button.pedal.gas { --face: var(--paint); --side: color-mix(in srgb, var(--paint) 48%, #000); color: var(--on); }
+.hud button.pedal.gas { --face: var(--fill); --side: color-mix(in srgb, var(--fill) 48%, #000); color: var(--fill-on); }
 .hud button.pedal:hover { transform: none; --d: 6px; }
 .hud button.pedal.down { --face: var(--ink); --d: 0px; color: var(--night); transform: translateY(6px); }
 .hud .pausebtn { position: absolute; left: 50%; top: var(--t); translate: -50% 0; width: 48px; height: 44px; display: flex; justify-content: center; align-items: center; gap: 5px; padding: 0; z-index: 2; }
@@ -331,10 +351,11 @@
 
 /* upright phones: stack instead of overlapping */
 @media (orientation: portrait) and (max-width: 640px) {
-  .hud .menu .car, .hud .menu .setup { left: var(--l); right: var(--r); width: auto; }
-  .hud .menu .car { display: contents; }
+  .hud .menu .setup { left: var(--l); right: var(--r); width: auto; }
+  .hud .hero, .hud .menu .car { display: contents; }
   .hud .garage { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 var(--r) var(--b) var(--l); }
   .hud .menu .garage .plate:not(.car) { position: static; }
+  .hud .name { margin: 0; }
   .hud .name { position: absolute; left: var(--l); top: calc(var(--t) + 52px); text-shadow: var(--edge); }
   .hud .car p { display: none; }
   .hud .stats, .hud .paints, .hud .tabs { background: var(--night); padding: .3em .7em; margin: 0; }

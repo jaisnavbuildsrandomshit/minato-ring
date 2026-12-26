@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Wall, COVER, OPEN } from '../src/wall.js';
+import { Wall, COVER, OPEN, FLIP } from '../src/wall.js';
 
 /** A wall on a clock we turn by hand. frames: false is a hidden page, which gets timers but no frames. */
 function rig({ frames = true, calm = false } = {}) {
@@ -29,4 +29,24 @@ test('a call during a move takes over and nothing waits for ever', async () => {
   wall.shut(); const same = watch(wall.cover()); await null; assert.ok(same.done);
   wall.open(); await pass(OPEN + 100); wall.finish(['#fff']); await pass(200); const over = watch(wall.cover()); await pass(COVER + 1); assert.ok(over.done);
   await pass(3000); assert.equal(wall.state, 'closed'); assert.equal(jobs(), 0);
+});
+
+test('the kerb turns over on a closed wall and back before it opens, without holding up a new cover', async () => {
+  for (const frames of [true, false]) {
+    const { wall, pass, jobs } = rig({ frames });
+    wall.cover('race'); await pass(COVER + 1); wall.plain(); await pass(FLIP + 1); assert.ok(wall.flat);
+    wall.resize(); assert.ok(wall.flat);
+    const o = watch(wall.open()); await pass(FLIP + OPEN + 5); assert.ok(o.done); assert.equal(wall.state, 'open');
+    wall.cover('race'); await pass(COVER + 1); wall.plain(); await pass(50); wall.open(); await pass(50);      // opens mid-turn
+    const c = watch(wall.cover('race')); await pass(COVER + 1); assert.ok(c.done); assert.equal(wall.state, 'closed');
+    await pass(2000); assert.equal(wall.state, 'closed'); assert.equal(jobs(), 0);
+  }
+});
+
+test('bursts and sweeps end by themselves, restart cleanly and give way to a cover', async () => {
+  const { wall, canvas, pass, jobs } = rig();
+  wall.burst(.5, .5, ['#fff']); await pass(100); wall.swipe('#f00'); await pass(100); wall.burst(.5, .5, ['#fff']); await pass(700);
+  assert.equal(canvas.hidden, true); assert.equal(wall.job, null); assert.equal(jobs(), 0);
+  wall.swipe('#f00'); await pass(100); const c = watch(wall.cover()); await pass(COVER + 1); assert.ok(c.done);
+  wall.burst(.5, .5, ['#fff']); assert.equal(wall.kind, 'back'); assert.equal(wall.job, null, 'nothing is thrown over a closed wall');
 });

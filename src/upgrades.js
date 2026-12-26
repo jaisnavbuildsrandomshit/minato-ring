@@ -3,7 +3,7 @@ export const PARTS = [
   { id: 'engine', name: 'Engine', text: 'More power', per: '+6% power' },
   { id: 'tyres', name: 'Tyres', text: 'More grip', per: '+2.5% grip' },
   { id: 'weight', name: 'Weight', text: 'Lighter body', per: '−3.5% weight' },
-  { id: 'boost', name: 'Nitro', text: 'Stronger, longer nitro', per: '+10% push and tank' },
+  { id: 'boost', name: 'Nitro', text: 'Stronger, longer nitro', per: '+10% power and tank' },
 ];
 export const LEVELS = 3, PRICE = [800, 1800, 3600];
 const KEY = 'minato-ring', int = (v, lo, hi, d) => Number.isInteger(v) && v >= lo && v <= hi ? v : d;
