@@ -40,7 +40,7 @@ const profileFor = s => profiles.get(s) || profiles.set(s, profile(s)).get(s);
 /** 0 to 1: how soon this car must brake for what lies ahead. 1 means now, .25 about .85 s from now. */
 export function brakeCue(car, i) {
   const v = car.speed, k = Math.sqrt(car.spec.mu / SPECS.kestrel.mu); if (v < 14) return 0;
-  for (let n = 0; n < 4; n++) if (v > line.limit[mod(i + Math.round((.1 + n * .25) * v / ds))] * k * 1.03) return 1 - n / 4;
+  for (let n = 0; n < 4; n++) if (v > line.limit[mod(i + Math.round((.25 + n * .25) * v / ds))] * k * .98) return 1 - n / 4;
   return 0;
 }
 /** Works out the racing line for the current track. Call after setTrack. line.speed is the target speed (m/s) per sample for a middling car; Drivers build their own per spec. line.limit is the fastest a car may be there and still brake in time. */

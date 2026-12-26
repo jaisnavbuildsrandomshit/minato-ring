@@ -9,7 +9,7 @@ import { buildWorld, bakeLight, inTunnel } from './world.js';
 import { Renderer, QUALITY, PUFFS } from './render.js';
 import { NCARS } from './shaders.js';
 import { loadCar, CarModel } from './cars.js';
-import { Car, SPECS, DT, hitWalls, hitCars, wakeOf, setRoad } from './physics.js';
+import { Car, SPECS, DT, hitWalls, hitCars, wakeOf, setRoad, gripAt } from './physics.js';
 import { Driver, learn, brakeCue } from './ai.js';
 import { save, keep, buy, levelsOf, tune, prize, diffOf, PACE } from './upgrades.js';
 import { Room } from './net.js';
@@ -113,6 +113,8 @@ function drive(inp) {
   const t = hud.touch ?? {}, p = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected), ax = p ? p.axes[0] : 0, b = i => p?.buttons[i]?.value ?? 0, k = c => keys.has(c) ? 1 : 0;
   inp.steer = clamp(k('r') - k('l') + (t.steer || 0) + (Math.abs(ax) > .1 ? ax : 0), -1, 1); inp.throttle = Math.max(k('u'), t.throttle || 0, b(7)); inp.brake = Math.max(k('d'), t.brake || 0, b(6)); inp.handbrake = Math.max(k('h'), t.handbrake ? 1 : 0, b(0)); inp.boost = Math.max(k('b'), t.boost ? 1 : 0, b(5));
   const v = hero.body.speed, p1 = at(hero.s + 3 + v * .22), a = Math.atan2(p1.tx, p1.tz) - hero.body.yaw; hero.body.guide = hero.along > 0 ? -Math.atan2(Math.sin(a), Math.cos(a)) : 0;      // where the road goes next
+  const car = hero.body, q = at(hero.s + v * .3), r = at(hero.s + v * .6), bend = Math.abs(q.k) > Math.abs(r.k) ? q : r;
+  car.over = hero.along > 0 ? clamp((v - Math.sqrt(.54 * gripAt(car.spec, v) * (1 / Math.max(Math.abs(bend.k), 1e-4) + .25 * bend.half))) / 4, 0, 1) : 0;      // too fast for that bend, with margin for the metres it takes to shed it
   fresh.clear(); for (const c of gone) keys.delete(c); gone.clear();
 }
 function respawn(c) { const q = locate(c.body.x, c.body.z), p = at(q.s), b = c.body; b.x = p.x; b.z = p.z; b.yaw = Math.atan2(p.tx, p.tz); b.vx = p.tx * 3; b.vz = p.tz * 3; b.yawRate = 0; }

@@ -42,6 +42,7 @@ export class Car {
     this.spec = s;
     this.input = { steer: 0, throttle: 0, brake: 0, handbrake: 0, boost: 0 };
     this.guide = 0;                                             // rad to the right the road wants us to turn, set by the game for its players
+    this.over = 0;                                              // 0..1: how much too fast for the bend just ahead, set the same way; a slide sheds it
     this.x = x; this.z = z; this.yaw = yaw;
     this.vx = this.vz = this.yawRate = this.speed = this.steerAngle = 0;
     this.maxTurn = 1; this.rpm = IDLE; this.gear = 1;
@@ -73,7 +74,7 @@ export class Car {
     const jab = this.flick && Math.abs(this._held) > .18 && throttle > .1 && this._lift > .05 && this._lift < .3; this._lift = throttle < .1 && brake < .1 ? this._lift + DT : 0;
     this._dab = jab ? .2 : brake <= .1 && this._foot > 0 && this._foot < .25 && throttle > .3 ? .15 : Math.max(0, this._dab - DT);       // a dab counts as the brake comes off, so a brake held down never starts a slide; just before turning in counts too
     if (!back && throttle > .3 && this._dab && Math.abs(steerIn) > .25 && !this._side) this._tap = .3; else this._tap = Math.max(0, this._tap - DT);
-    if (!this._side && !back && u > 11 && Math.abs(steerIn) > .25 && (hand > .5 || this._tap)) { this._side = Math.sign(steerIn); this._out = this._flip = 0; this._hv += 1.1; }
+    if (!this._side && !back && u > 11 && Math.abs(steerIn) > .25 && (hand > .5 || this._tap && Math.abs(this._held) > .1)) { this._side = Math.sign(steerIn); this._out = this._flip = 0; this._hv += 1.1; }
     const into = st * this._side; this._foot = inp.brake > .1 ? throttle > .3 ? this._foot + DT : 9 : 0; if ((this._tap || this._side && throttle > .3) && this._foot < .25) brake = 0;      // _foot: how long the brake has been down on the throttle; held, it brakes even in a slide
     if (this._side) {
       this._out = u < 8 || inp.brake > .3 && throttle < .3 ? this._out + DT * 2 : throttle < .1 && !hand || into < .1 && into > -.35 && !hand ? this._out + DT : 0; if (this._out > .3) this._side = 0;
@@ -93,9 +94,10 @@ export class Car {
     this._cut = Math.max(0, this._cut - DT);
     let push = Math.min(engine, reach * left) * (this._cut ? .2 : 1), swing = 0;      // the engine lets go for a moment while it changes gear
     if (D > 0) {                                                                       // sliding tyres hold less, and what the bend takes the engine cannot use; the slide itself scrubs speed off
-      const bend = grip * (lean > 0 ? .6 + .26 * lean : .6 + .8 * lean); swing = -side * bend / Math.max(V, 8);
+      const bend = grip * (lean > 0 ? .6 + .26 * lean : .6 + .8 * lean); swing = -side * (bend + Math.min(engine * Math.abs(Math.sin(slip)), .19 * grip) * clamp(lean * 2 - 1, 0, 1)) / Math.max(V, 8);      // the nose points into the bend, so near full lock the engine helps turn the car
       let run = Math.min(engine, Math.sqrt((.93 * grip) ** 2 - bend * bend)) * Math.cos(slip) - .3 * grip * Math.abs(Math.sin(slip));
       run += Math.min(0, grip * (.32 - .56 * lean + (this.nitro ? .4 : 0)) - run) * clamp((V - 12) / 5, 0, 1);      // the harder into the slide, the more the tyres scrub: above 60 km/h full lock sheds speed, half lock holds it
+      if (this._side) run -= grip * this.over * clamp((lean - .6) * 3, 0, 1);      // too fast for what is coming: the driver brakes with the left foot
       push += (run - push) * D;
     }
     const a = push * (back ? -1 : 1) - Math.sign(u) * moving * (AIR * s.cda * u * u / s.mass * (1 - .4 * this.wake) + ROLL + along * Math.min(brake, left) * .97 + (D < .1 ? hand * along * left * .4 * (1 - brake) : 0) + (throttle < .05 && !brake ? 1.1 : 0));
