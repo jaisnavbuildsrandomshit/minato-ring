@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import './hud.css';
 import { track, setTrack, at, locate, HALF } from './track.js';
-import { MAPS, mapById } from './maps.js';
+import { MAPS, mapById, gripOf } from './maps.js';
 import { skyAt, startOf, DAY } from './sky.js';
 import { reseedSigns } from './signs.js';
 import { buildWorld, bakeLight, inTunnel } from './world.js';
