@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Car, SPECS, DT, hitWalls, hitCars, wakeOf, gripAt, setRoad } from '../src/physics.js';
-import { Driver, line } from '../src/ai.js';
+import { Driver, line, brakeCue } from '../src/ai.js';
 import { HALF, track, at, locate } from '../src/track.js';
 
 const cars = Object.entries(SPECS);
@@ -252,6 +252,16 @@ test('keyboard bang-bang steering completes a clean lap', () => {
     assert.equal(e.times.length, 1);
     assert.equal(e.knocks, 0);
   }
+});
+
+test('the brake cue warns in time: braking when it says so always makes the bend', () => {
+  let slowest = 0; for (let i = 0; i < track.N; i++) { assert.ok(line.limit[i] >= line.speed[i] - 1e-3); if (line.limit[i] < line.limit[slowest]) slowest = i; }
+  for (const [id, spec] of cars) for (const v of [45, 60]) {
+    let s = slowest * track.ds - 260, i = 0, seen = []; const c = rolling(spec, v); c.input.throttle = .3;
+    for (; s < slowest * track.ds; s += c.speed * DT) { i = Math.round(s / track.ds); const cue = brakeCue(c, i); if (seen.at(-1) !== cue) seen.push(cue); Object.assign(c.input, { throttle: cue < 1 ? .3 : 0, brake: +(cue === 1) }); c.step(); }
+    assert.ok(c.speed < line.limit[slowest] * 1.12, `${id} ${v}: ${c.speed} at a ${line.limit[slowest]} bend`); assert.ok(seen.includes(1), id);
+  }
+  const slow = rolling(SPECS.kestrel, 12); assert.equal(brakeCue(slow, slowest), 0);
 });
 
 test('step cost', () => {
