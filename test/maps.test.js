@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAPS } from '../src/maps.js';
+import { MAPS, gripOf } from '../src/maps.js';
 import { track, setTrack, at, locate, HALF, WALK } from '../src/track.js';
 import { learn, Driver } from '../src/ai.js';
 import { BOUNDS } from '../src/world.js';
-import { Car, SPECS, DT, hitWalls, hitCars } from '../src/physics.js';
+import { Car, SPECS, DT, hitWalls, hitCars, setRoad } from '../src/physics.js';
 
 const routes = MAPS.flatMap(m => [[m, false], [m, true]]);
 test('circuits: distinct, inside the city, streets apart, straight grid', () => {
@@ -23,7 +23,7 @@ test('circuits: distinct, inside the city, streets apart, straight grid', () => 
 test('rivals finish a lap of every circuit both ways', () => {
   const ids = Object.keys(SPECS), out = [];
   for (const [m, rev] of routes) {
-    setTrack(m, rev); learn(); let knocks = 0;
+    setTrack(m, rev); setRoad(gripOf(m)); learn(); let knocks = 0;
     const field = ids.map((id, i) => { const p = at(-9 - i * 9), lat = i % 2 ? 3 : -3, car = new Car(SPECS[id], p.x - p.tz * lat, p.z + p.tx * lat, Math.atan2(p.tx, p.tz)); return { car, d: new Driver(car, { seed: 11 + i * 7 }), s: at(-9 - i * 9), hint: -1, run: -9 - i * 9, last: track.length - 9 - i * 9, time: 0 }; }), all = field.map(f => f.car);
     let t = 0; for (; t < 240 && field.some(f => !f.time); t += DT) {
       const think = Math.round(t / DT) % 2 === 0;

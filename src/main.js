@@ -9,8 +9,8 @@ import { buildWorld, bakeLight, inTunnel } from './world.js';
 import { Renderer, QUALITY, PUFFS } from './render.js';
 import { NCARS } from './shaders.js';
 import { loadCar, CarModel } from './cars.js';
-import { Car, SPECS, DT, hitWalls, hitCars, wakeOf } from './physics.js';
-import { Driver, learn } from './ai.js';
+import { Car, SPECS, DT, hitWalls, hitCars, wakeOf, setRoad } from './physics.js';
+import { Driver, learn, brakeCue } from './ai.js';
 import { save, keep, buy, levelsOf, tune, prize } from './upgrades.js';
 import { Room } from './net.js';
 import { Hud, PAINTS } from './hud.js';
@@ -28,7 +28,7 @@ let R, hud, mode = 'loading', cars = [], hero, race = null, pick = { id: 'kestre
 async function loadMap(id, rev) {
   const m = mapById(id); if (place.id === m.id && place.rev === rev) return;
   mode = 'busy'; hud.screen('loading'); hud.loading(.04, `Building ${m.name}`); R.cpu = null; await new Promise(r => setTimeout(r, 30));
-  reseedSigns(); if (place.id || rev || m !== MAPS[0]) { setTrack(m, rev); learn(); }   // the first map is ready from the start
+  reseedSigns(); if (place.id || rev || m !== MAPS[0]) { setTrack(m, rev); setRoad(gripOf(m)); learn(); }   // the first map is ready from the start
   const w = buildWorld(m, rev); R.setMood(skyAt(m.mood, startOf(m.mood))); R.addWorld(w); hud.drawMap(); place = { id: m.id, rev, mood: m.mood, garage: w.garage }; R.cubeReady = false; const shaders = place.warm = R.warm(cam);
   hud.loading(.25, 'Lighting the streets'); R.setLight(await bakeLight(w.lights, p => hud.loading(.25 + p * .55))); hud.loading(.85, 'Warming up'); await shaders;
 }
@@ -182,8 +182,8 @@ function camera(dt) {
    let d = target - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw = camReady ? camYaw + d * ease(dt, 6.4) : b.yaw;
   const s = Math.sin(camYaw), c = Math.cos(camYaw), far = [5.7, 8.4][view] ?? 0, up = [2.02, 3.1][view] ?? 0, burn = Math.min(1, b.nitroT * 2.5), amp = calm ? 0 : shake * .16 + v01 * v01 * .014 + burn * .012, j = k => (Math.sin(time * 41 + k * 9) + Math.sin(time * 67.3 + k * 5)) * .5 * amp;
   if (view === 2) { const S = Math.sin(b.yaw), C = Math.cos(b.yaw); const up = hero.model.meta.eye; eye.set(b.x + S * 1.25, up + b.heave + j(1) * .4, b.z + C * 1.25); aim.set(eye.x + S * 20, up - .17 - b.pitch * 12, eye.z + C * 20); cam.position.copy(eye); look.copy(aim); }
-  else { const back = far + v01 * 1.5 + clamp(b._ax * .035, -.7, .5) + burn * .8 - b.drift * .2; cam.userData.back = camReady && cam.userData.back ? cam.userData.back + (back - cam.userData.back) * ease(dt, 3) : back; eye.set(b.x - s * cam.userData.back, up - v01 * .2 + j(1), b.z - c * cam.userData.back); const q = locate(eye.x, eye.z, hero.hint), m = HALF + .1; if (Math.abs(q.lat) > m) { const e = q.lat - Math.sign(q.lat) * m; eye.x += q.tz * e; eye.z -= q.tx * e; } cam.position.copy(eye); cam.position.x += j(2); aim.set(b.x + s * 8, 1.22 - v01 * .1, b.z + c * 8); look.copy(aim); }
-  lean += ((calm ? 0 : clamp(b.yawRate * v * .0016, -.035, .035)) - lean) * ease(dt, 4); cam.up.set(Math.cos(camYaw) * lean, 1, -Math.sin(camYaw) * lean); cam.lookAt(look); const fov = (view === 2 ? 70 : 60) + v01 * (calm ? 4 : 19) + (calm ? 0 : burn * 9); cam.fov += (fov - cam.fov) * (camReady ? ease(dt, 4) : 1); cam.updateProjectionMatrix(); camReady = true; shake *= Math.exp(-dt * 5);
+  else { const back = far + v01 * 1.5 + clamp(b._ax * .055, -.7, .5) + burn * .8 - b.drift * .2; cam.userData.back = camReady && cam.userData.back ? cam.userData.back + (back - cam.userData.back) * ease(dt, 3) : back; eye.set(b.x - s * cam.userData.back, up - v01 * .2 + j(1), b.z - c * cam.userData.back); const q = locate(eye.x, eye.z, hero.hint), m = HALF + .1; if (Math.abs(q.lat) > m) { const e = q.lat - Math.sign(q.lat) * m; eye.x += q.tz * e; eye.z -= q.tx * e; } cam.position.copy(eye); cam.position.x += j(2); aim.set(b.x + s * 8, 1.22 - v01 * .1, b.z + c * 8); look.copy(aim); }
+  lean += ((calm ? 0 : clamp(b.yawRate * v * .0028, -.035, .035)) - lean) * ease(dt, 4); cam.up.set(Math.cos(camYaw) * lean, 1, -Math.sin(camYaw) * lean); cam.lookAt(look); const fov = (view === 2 ? 70 : 60) + v01 * (calm ? 4 : 19) + (calm ? 0 : burn * 9); cam.fov += (fov - cam.fov) * (camReady ? ease(dt, 4) : 1); cam.updateProjectionMatrix(); camReady = true; shake *= Math.exp(-dt * 5);
 }
 
 // ---------- automatic quality ----------
@@ -233,7 +233,7 @@ function report(dt) {
   if (mode === 'finish' && race.online && (race.poll = (race.poll ?? 0) + dt) > 1) { race.poll = 0; results(); }
   hud.tags(race.online ? cars.filter(c => c.human && c !== hero && Math.hypot(c.body.x - b.x, c.body.z - b.z) < 120).map(c => { tag.set(c.body.x, 1.75, c.body.z).project(cam); return { name: c.name, x: (tag.x + 1) / 2 * innerWidth, y: (1 - tag.y) / 2 * innerHeight, z: tag.z }; }).filter(o => o.z < 1) : []);
   if (n !== race.shown && n <= 3) { race.shown = n; hud.countdown(n); audio.beep(n === 0); } const rpm01 = clamp(b.rpm / 8000, 0, 1); if (b.gear !== race.gear) { if (race.gear > 0 && b.gear > race.gear) audio.shift(); race.gear = b.gear; }
-  if (mode === 'race') hud.update({ kmh: Math.abs(b.speed) * 3.6, gear: b.gear, rpm01, boost: b.boost, boostMode: b.nitro ? 'on' : b.wake > .5 ? 'wake' : '', drift: race.slide > 50 ? Math.round(race.slide / 10) * 10 : 0, lap: clamp(hero.lap + 1, 1, race.laps), laps: race.laps, position: sorted.indexOf(hero) + 1, field: cars.length, lapTime: Math.max(0, race.t - hero.lapStart), lastLap: hero.last, bestLap: Number.isFinite(hero.best) ? hero.best : 0, wrongWay: race.wrong > 1, lapS01: hero.s / track.length, dots: cars.map(c => ({ s01: c.s / track.length, x: c.body.x, z: c.body.z, me: c === hero })) });
+  if (mode === 'race') hud.update({ kmh: Math.abs(b.speed) * 3.6, gear: b.gear, rpm01, boost: b.boost, boostMode: b.nitro ? 'on' : b.wake > .5 ? 'wake' : '', drift: race.slide > 50 ? Math.round(race.slide / 10) * 10 : 0, lap: clamp(hero.lap + 1, 1, race.laps), laps: race.laps, position: sorted.indexOf(hero) + 1, field: cars.length, lapTime: Math.max(0, race.t - hero.lapStart), lastLap: hero.last, bestLap: Number.isFinite(hero.best) ? hero.best : 0, wrongWay: race.wrong > 1, brake: hero.along > 0 ? brakeCue(b, hero.hint) : 0, lapS01: hero.s / track.length, dots: cars.map(c => ({ s01: c.s / track.length, x: c.body.x, z: c.body.z, me: c === hero })) });
   const others = cars.filter(c => c !== hero).map(c => { const dx = c.body.x - b.x, dz = c.body.z - b.z, dist = Math.hypot(dx, dz), closing = -(dx * (c.body.vx - b.vx) + dz * (c.body.vz - b.vz)) / (dist + .1); return { dist, pan: clamp((dx * -Math.cos(camYaw) + dz * Math.sin(camYaw)) / (dist + 1), -1, 1), rpm01: clamp(c.body.rpm / 8000, 0, 1), closing }; }).filter(o => o.dist < 80);
   if (R.frame % 2) audio.update({ rpm01, throttle: b.input.throttle, speed: Math.abs(b.speed), slide: Math.max(...b.wheels.map(w => w.slide)), boost: b.nitro ? .9 : 0, rain: Math.min(1.4, R.rain), tunnel: inTunnel(hero.s) ? 1 : 0 }, others);
 }
