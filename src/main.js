@@ -213,7 +213,7 @@ function sky(dt, live) {
 // ---------- frame ----------
 let last = 0, acc = 0;
 function frame(now) {
-  requestAnimationFrame(frame); const raw = (now - last) / 1000; last = now; const dt = Math.min(raw, .1); if (!hero || !R.cpu || game.hold) return; if (raw < .25) govern(raw); tick(dt);
+  requestAnimationFrame(frame); const raw = Math.max(0, now - last) / 1000; last = now; const dt = Math.min(raw, .1); if (!hero || !R.cpu || game.hold) return; if (raw < .25) govern(raw); tick(dt);      // the first frame can carry a time from before start-up ended
 }
 function tick(dt) {
   if (mode !== 'paused') time += dt; const live = mode === 'race' || mode === 'finish' || mode === 'paused' && race.online;
