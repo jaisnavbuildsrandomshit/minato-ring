@@ -72,6 +72,7 @@
 .hud .meter i::after { content: ''; position: absolute; inset: 0; background: var(--glow); opacity: 0; transform: scale(.2); transition: opacity .12s, transform .2s var(--ease); transition-delay: calc(var(--i) * 28ms); }
 .hud .meter i.on::after { opacity: 1; transform: none; }
 .hud .paints { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-bottom: .35em; }
+.hud .paints legend { float: left; grid-column: 1 / -1; width: 100%; margin: 0; }
 .hud .paints legend output { color: var(--ink); margin-left: .5em; font-weight: 600; }
 .hud .paints label { padding-top: 6px; }
 .hud .paints span { --d: 6px; --face: var(--c); height: 2em; box-shadow: inset 0 4px 0 rgba(255, 255, 255, .34), inset -4px 0 0 rgba(0, 0, 0, .28), 0 var(--d) 0 color-mix(in srgb, var(--c) 45%, #000); }
@@ -314,6 +315,20 @@
   .hud.touch .dash p { display: none; }
 }
 
+/* fingers need 44px on anything pressable */
+.hud.touch label > span { min-height: 44px; display: flex; align-items: center; justify-content: center; }
+.hud.touch .corner button, .hud.touch .corner label > span { min-width: 44px; min-height: 44px; }
+@media (max-height: 560px) and (orientation: landscape) {
+  .hud.touch .car p { display: none; }
+  .hud.touch .tabs { grid-template-columns: repeat(6, 1fr); }
+  .hud.touch .tabs span { font-size: 13px; }
+  .hud.touch .paints span { height: 44px; }
+  .hud.touch .setup .seg label > span { min-height: 44px; }
+  .hud.touch button.race-go { font-size: 1.6em; min-height: 52px; }
+  .hud.touch .menu .car { width: min(23em, 48vw); padding-inline: .5em; }
+  .hud.touch .paused .seg { margin-top: 0; }
+}
+
 /* upright phones: stack instead of overlapping */
 @media (orientation: portrait) and (max-width: 640px) {
   .hud .menu .car, .hud .menu .setup { left: var(--l); right: var(--r); width: auto; }
@@ -332,7 +347,9 @@
   .hud .way { order: 3; width: 100%; }
   .hud .upgrades::before, .hud .online::before { top: 22%; width: 100%; border: 0; border-top: 10px solid transparent; border-image: repeating-linear-gradient(90deg, var(--paint) 0 14px, var(--trim) 14px 28px) 1; }
   .hud .upgrades, .hud .online, .hud .paused, .hud .finish { --sheet: calc(100vw - var(--l) - var(--r)); }
-  .hud .upgrades .sheet, .hud .online .sheet { top: calc(22% + 10px); }
+  .hud .upgrades::before, .hud .online::before { top: 42%; }
+  .hud .upgrades .sheet, .hud .online .sheet { top: calc(42% + 10px); justify-content: flex-start; }
+  .hud .sheet h2 { font-size: 30px; }
   .hud .paused::before, .hud .finish::before { width: 100%; border: 0; }
   .hud .paused::before { background: rgba(18, 12, 36, .8); }
   .hud.touch .dash { left: auto; right: var(--r); margin: 0; bottom: auto; top: calc(var(--t) + 6.8em); width: 180px; }
